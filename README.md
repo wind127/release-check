@@ -30,6 +30,8 @@ The optional [GitHub Preflight skill](skills/github-preflight/SKILL.md) checks t
 
 The gate returns **PASS**, **REVIEW** or **BLOCK**. Basic shapes and verified single-color images can pass automatically. Incomplete evidence pauses the affected operation. Private data, credentials and integrity failures block it. For existing public repositories, [register a verified baseline](skills/github-preflight/references/workflow.md#公开历史复用) to reuse audited ancestors while checking new commits, tags and deliverables. The scanner inspects PE files without running them. [Capture the source revision and artifact hashes](skills/github-preflight/references/workflow.md#程序与构建来源) at build time for a Windows release.
 
+MP4 and animated GIF checks run locally. The scanner inspects frames, QR codes, text, subtitles and metadata, and flags non-silent audio for listening. [Scoped media review](skills/github-preflight/references/workflow.md#媒体复核) reuses the same verified bytes. Only a verified private development branch may defer a visual complexity warning. Sensitive content remains blocked on all targets. Media checks use PyAV, Pillow, NumPy, OpenCV and Windows OCR. They never upload media for analysis.
+
 Install from a reviewed checkout with Python 3.10+, a recent Git with configuration-based hooks (tested on 2.56), and a trusted local tool manifest. Supply a JSON array with one object per executable. Each object needs a `file` basename and its verified `sha256`. Put the four binaries (Gitleaks, lychee, actionlint and zizmor) beside that manifest. The example assumes a sibling `tools` directory and a private scratch directory outside this checkout.
 
 ~~~shell

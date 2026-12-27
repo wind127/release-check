@@ -17,7 +17,9 @@ from git_scope import executable
 
 EVENTS = {'pre-commit': 'hook-commit', 'commit-msg': 'hook-message', 'pre-push': 'hook-push'}
 MODULES = ('preflight.py', 'publish.py', 'git_scope.py', 'scanner.py', 'privacy_tools.py', 'checks.py',
-           'verified_sites.py', 'evidence.py', 'pe_review.py', 'media_review.py', 'public_history.py')
+           'verified_sites.py', 'evidence.py', 'pe_review.py', 'media_review.py', 'public_history.py',
+           'target_scope.py', 'media_gate.py', 'media_store.py', 'motion_worker.py',
+           'mp4_scan.py', 'gif_scan.py')
 ENGINE = ('audit.py', 'archives.py', 'bundle.py', 'media.py', 'rules.py', 'winocr.py', 'ocr.ps1',
           'icon_frames.py', 'strict_png.py', 'gif_lzw.py')
 

@@ -30,6 +30,8 @@ python -I -B -X utf8 check.py --demo
 
 检查结果分为 **PASS 通过、REVIEW 待复核、BLOCK 拦截**。简单几何图形和已核实的纯色图片可自动通过，证据不足仅暂停相关操作，隐私、凭据或校验错误强制拦截。已有公开仓库可[登记已审核基线](skills/github-preflight/references/workflow.md#公开历史复用)，后续仍检查新增历史、标签和实际交付内容。Windows 程序采用静态检查，发布时[核对构建来源和附件摘要](skills/github-preflight/references/workflow.md#程序与构建来源)。
 
+MP4 和多帧 GIF 会在本机逐帧检查文字、二维码、字幕和元数据，非静音音轨需听审。[媒体复核](skills/github-preflight/references/workflow.md#媒体复核)可复用相同文件的核验结果。仅已确认的私库普通开发分支可以延后复杂画面提示，真实泄露始终拦截。媒体检查使用 PyAV、Pillow、NumPy、OpenCV 与 Windows OCR，素材不会上传到外部服务分析。
+
 从审阅过的源码安装。需要 Python 3.10+、支持配置式钩子的 Git（已用 2.56 测试）和可信工具清单。清单使用 JSON 数组，每项写入可执行文件名 `file` 和已核实的 `sha256`。将 Gitleaks、lychee、actionlint 和 zizmor 四个可执行文件放在清单旁。示例假定仓库旁有 tools 目录及仅供本机使用的 scratch 临时目录。
 
 ~~~shell

@@ -94,14 +94,21 @@ def _trusted(path):
     return path
 
 
-def policy():
+def policy(name):
     """Include verified tool pins and all local evidence, excluding this cache."""
     if (ROOT / 'scripts/install.py').exists() or not (ROOT / 'engine/audit.py').is_file():
         raise ValueError('installed skill required')
     files = [ROOT / 'local.json', *ROOT.glob('*-reviews.json')]
     for folder in ('scripts', 'engine', 'rulesets'):
         files.extend(p for p in (ROOT / folder).iterdir() if p.suffix in ('.py', '.ps1'))
-    digest = sha256()
+    # A decoder upgrade or withdrawal of a public decision invalidates the
+    # affected public history. Private decisions and ordinary cache writes do not.
+    from media_store import public_prefix, token, versions
+    media = ROOT / 'motion-evidence'
+    if media.is_symlink() or media.resolve() != media:
+        raise ValueError('unsafe history evidence folder')
+    files.extend(media.glob(public_prefix(name) + '*.json'))
+    digest = sha256(token(versions()).encode())
     for path in sorted(files):
         digest.update(path.relative_to(ROOT).as_posix().encode() + b'\0')
         digest.update(sha256(_trusted(path).read_bytes()).digest())
@@ -155,7 +162,7 @@ def reusable(repo, tip, destination=None):
         row = rows.get(_key(name))
         if not row:
             return None
-        rules = policy()
+        rules = policy(name)
         if not OID.fullmatch(row['head']):
             return None
         branch, head = public_head(name)
@@ -169,7 +176,7 @@ def enroll(repo, requested, run, scan):
     name, url = _origin(repo)
     if name != requested.lower():
         raise ValueError('wrong target')
-    rules = policy()
+    rules = policy(name)
     branch, head = public_head(name)
     if repo.resolve(head + '^{commit}') != head:
         raise ValueError('obtain complete public history first')
@@ -185,7 +192,7 @@ def enroll(repo, requested, run, scan):
 
     result = run(repo, check)
     if result['result'] == 'PASS':
-        if (_origin(repo) != (name, url) or rules != policy()
+        if (_origin(repo) != (name, url) or rules != policy(name)
                 or public_head(name) != (branch, head)):
             raise ValueError('repeat after changed public scope')
         rows = _read()

@@ -1,6 +1,6 @@
 ---
 name: github-preflight
-description: Run before a GitHub commit, push, public visibility change, Release or package upload, or when asked to audit a planned publication. Check the actual outgoing Git objects, identities, workflows, documents and release files. Use PASS, REVIEW or BLOCK. Check Windows executables offline and reuse only verified public history.
+description: Run before a GitHub commit, push, public visibility change, Release or package upload, or when asked to audit a planned publication. Check the actual outgoing Git objects, identities, workflows, documents and release files. Use PASS, REVIEW or BLOCK. Inspect Windows executables, MP4, animated GIF, audio, QR codes and OCR locally. Reuse exact evidence and distinguish verified private development from public delivery.
 ---
 
 # GitHub Preflight
@@ -35,6 +35,12 @@ python -I -B -X utf8 SCRIPT push --tip LOCAL_REF --base REMOTE_OID
 ~~~
 
 新分支或标签去掉 --base。对已确认公开的 GitHub 仓库，首次按[公开历史复用](references/workflow.md#公开历史复用)建立审核基线，以后推送完成并核对远端后更新。无法证明可复用时自动全扫。首次公开或私转公必须做 public 全量检查。执行与本次改动相关的测试、构建、文档及工作流复核。提交、推送完成后用远端对象号验证结果。
+
+## 视频、动图与私库日常开发
+
+使用同一检查入口。MP4 与多帧 GIF 自动逐帧检查，结果绑定实际文件、目标和检查器版本。无需给每个项目写新规则或反复请用户批准相同内容。出现 media_checks 时先读[媒体复核流程](references/workflow.md#媒体复核)，在本机补查列出的具体事项。能核实就直接登记限定范围的证据并重跑原操作，不改安装代码。不得为消除提示批量确认或凭空确认。
+
+仅在 GitHub 实时证实是同一私库的普通分支开发时，可自动延后已完整解码、OCR 与二维码检查均无实质风险的复杂画面提示。非静音声音仍须听审。核实不了可见性就采用严格模式。公开、标签、Release、跨目标操作始终严格。真实敏感命中与关键检查失败在任何模式都拦截。
 
 ## 仓库公开和发布
 

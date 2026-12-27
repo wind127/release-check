@@ -11,7 +11,9 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 import checks
 import public_history
 from git_scope import Git, parse_updates
-from scanner import Gate, configuration, plain
+from scanner import configuration, plain
+from media_gate import MediaGate as Gate
+import target_scope
 
 
 def github(url):
@@ -115,10 +117,19 @@ def release(repo, gate, tag, notes, assets, title, *, allow_history=True):
         raise ValueError('scope-changed')
 
 
-def run(repo, fn):
+def run(repo, fn, *, destination=None):
     tools, reviewed = configuration()
     with tempfile.TemporaryDirectory(prefix='preflight-') as directory:
         gate = Gate(tools, reviewed, directory)
+        try:
+            _, origin = public_history._origin(repo)
+        except (AttributeError, ValueError, RuntimeError):
+            origin = b''
+        if origin and (destination is None or destination == origin):
+            gate.media_target = target_scope.canonical(repo)
+            # Workstations may also have an independent artwork verifier.
+            if hasattr(gate, 'art'):
+                gate.art.select(origin)
         fn(gate)
         return gate.finish()
 
@@ -172,6 +183,11 @@ def parser():
     group = rel.add_mutually_exclusive_group(required=True)
     group.add_argument('--asset', dest='assets', type=Path, action='append')
     group.add_argument('--source-only', action='store_true')
+    review = modes.add_parser('media-review')
+    review.add_argument('file', type=Path)
+    review.add_argument('--audience', choices=['private', 'public'], required=True)
+    review.add_argument('--reviewed', help='Exact ticket from the same file and audience')
+    review.add_argument('--checked', choices=['audio', 'visual'], action='append')
     modes.add_parser('files').add_argument('paths', type=Path, nargs='+')
     return p
 
@@ -180,6 +196,7 @@ def main():
     args = parser().parse_args()
     repo = Git(args.root)
     mode = args.mode
+    updates = None
     if mode == 'receipt':
         return show(receipt(repo, args.paths, args.output))
     if mode == 'baseline':
@@ -194,6 +211,15 @@ def main():
         return 0
 
     def check(gate):
+        gate.development = lambda: target_scope.candidate(
+            repo, mode, updates, getattr(args, 'remote', None),
+            getattr(args, 'url', None), getattr(args, 'tip', None))
+        if mode == 'media-review':
+            if not gate.media_target or bool(args.checked) != bool(args.reviewed):
+                raise ValueError('review requires one canonical origin and matching evidence')
+            gate.manual = args
+            gate.file(args.file.name, plain(args.file), artifact=True)
+            return
         # Only a single exact destination may use workstation evidence.
         if mode in ('commit', 'hook-commit', 'push', 'hook-push') and b'origin' in repo._run('remote').splitlines():
             targets = repo._run('remote', 'get-url', '--push', '--all', 'origin').splitlines()
@@ -222,7 +248,10 @@ def main():
         else:
             raise ValueError('mode')
 
-    report = run(repo, check)
+    actual = None
+    if mode == 'hook-push':
+        actual = args.url.encode() if args.remote == 'origin' else b''
+    report = run(repo, check, destination=actual)
     if mode.startswith('hook-') and report['result'] == 'PASS':
         return 0
     return show(report)
