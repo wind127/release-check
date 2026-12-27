@@ -1,0 +1,236 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; script-src 'unsafe-inline'; form-action 'none'; base-uri 'none'; connect-src 'none'; object-src 'none'">
+<title>交付包隐私核查</title>
+<style>
+:root{--ink:#152945;--dim:#4e627d;--rule:#d6e0eb;--blue:#174cb4;--lake:#00665b;--gold:#954110;--red:#a82531;--paper:#fff;--soft:#eef4fb}
+*{box-sizing:border-box}
+body{margin:0;color:var(--ink);background:#f3f6fa;font:15px/1.65 "Segoe UI","Microsoft YaHei UI","PingFang SC",sans-serif;overflow-wrap:anywhere;font-variant-numeric:tabular-nums}
+header{display:flex;justify-content:space-between;align-items:center;padding:21px 0 17px;gap:12px}
+header b,header time{display:flex;align-items:center;gap:9px}
+time,.muted,small{font-size:13px;color:var(--dim)}
+main{max-width:1112px;padding:0 32px;margin:auto}
+h1,h2,h3,p{margin:0}
+h1{font-size:clamp(25px,3.1vw,35px);line-height:1.35;letter-spacing:-.02em;font-weight:650}
+h2{font-size:21px;line-height:1.4}
+a{color:var(--blue);text-underline-offset:3px}
+button,input{font:inherit;color:inherit}
+button,summary{cursor:pointer}
+button{background:white;border:1px solid #aac0da;border-radius:6px;padding:7px 14px}
+button:hover,summary:hover{color:var(--blue)}
+:focus-visible{outline:3px solid #478de8;outline-offset:3px}
+.hero{background:#14335e;color:white;position:relative;overflow:hidden;padding:31px 35px;display:grid;grid-template-columns:minmax(0,1fr) 218px;align-items:center;gap:24px;border-radius:15px}
+.hero p{max-width:660px;color:#deeaf7;margin-top:13px;line-height:1.85}
+.art{width:100%;max-height:140px}
+.strip{display:flex;align-items:center;gap:20px;justify-content:space-between;padding:20px 0}
+.strip p{font-size:14px;color:var(--dim)}
+.strip p+p{margin-top:3px}
+.strip button{color:var(--blue);font-weight:600;white-space:nowrap;font-size:14px;display:inline-flex;align-items:center;gap:8px}
+.strip button:hover{background:var(--soft)}
+#matched:not(:empty){padding:14px 18px;margin-bottom:20px;border-left:4px solid var(--blue);background:white}
+#matched p{margin:3px 0}
+.drop{outline:3px dashed var(--blue);outline-offset:-7px}
+#scope{margin-bottom:22px;background:#e6edf6;border-radius:9px;padding:11px 18px;color:#334a67;font-size:14px}
+#scope summary{font-weight:600}
+#scope[open] summary{margin-bottom:10px}
+#scope p{margin:7px 0}
+.head{display:flex;align-items:center;justify-content:space-between;gap:12px;margin:30px 0 13px}
+#search{background:white;border:1px solid #bdcadd;padding:7px 12px;border-radius:7px;width:265px;max-width:100%;font-size:14px}
+#filters{display:flex;gap:19px;flex-wrap:wrap;border-bottom:1px solid #c7d2e0}
+#filters button{border:0;border-radius:0;border-bottom:3px solid transparent;background:none;font-size:14px;color:var(--dim);padding:7px 1px 10px}
+#filters button[aria-pressed=true]{border-color:var(--blue);color:var(--blue);font-weight:700}
+#filters button:hover{color:var(--blue)}
+#count{margin:14px 0;font-size:13px;color:var(--dim)}
+.sheet{background:var(--paper);border:1px solid var(--rule);border-radius:11px;overflow:hidden}
+.row{display:grid;grid-template-columns:52px minmax(0,1fr) 94px 90px 140px 23px;align-items:center;gap:15px;padding:14px 20px}
+.cols{font-size:13px;color:var(--dim);background:#ebf1f8;padding-block:10px}
+.package{border-top:1px solid var(--rule)}
+.package summary{list-style:none}
+.package summary::-webkit-details-marker{display:none}
+.package summary:hover{background:#f6faff}
+.package[open] summary{background:#edf4ff}
+.package summary:after{content:"";height:7px;width:7px;border:solid #4f6a8c;border-width:0 2px 2px 0;transform:rotate(45deg);justify-self:center}
+.package[open] summary:after{transform:rotate(225deg)}
+.name{font-weight:600;line-height:1.4}
+.pid{color:var(--dim);font-size:13px;font-weight:600}
+.status{display:inline-flex;align-items:center;font-size:14px;gap:7px;font-weight:600}
+.status:before{content:"";width:7px;height:7px;border-radius:50%;background:currentColor;flex:none}
+.review{color:var(--gold)}.stop{color:var(--red)}.gap{color:#6946a1}.ok{color:var(--lake)}.note{color:var(--dim)}
+.info{padding:18px 26px 22px 86px}
+.info p{font-size:14px;margin-bottom:6px}
+.hash{font-family:Consolas,monospace;font-size:13px;user-select:all}
+.issue{display:grid;grid-template-columns:195px minmax(0,1fr);align-items:baseline;gap:14px;border-top:1px solid var(--rule);padding:13px 0;font-size:14px}
+.issue b{font-size:14px}
+.issue div span{display:block;font-size:13px;color:var(--dim);margin-top:4px}
+.notes{margin:11px 0 0}
+.notes summary{font-size:14px;color:var(--blue);margin:0 0 10px}
+.notes summary:before{content:"+ ";font-weight:700}
+.notes[open] summary:before{content:"− "}
+.dry{padding:32px;text-align:center;color:var(--dim)}
+footer{padding:22px 0 38px;font-size:13px;color:var(--dim)}
+[hidden]{display:none!important}
+@media(max-width:800px){
+main{padding:0 18px}.hero{padding:24px;grid-template-columns:1fr 130px;gap:12px}.row{grid-template-columns:35px minmax(0,1fr) 102px 12px;gap:10px;padding:14px}
+.size,.files{display:none}.info{padding:14px 20px}.issue{grid-template-columns:150px 1fr}
+}
+@media(max-width:570px){
+body{font-size:14px}main{padding:0 14px}header{align-items:flex-start;flex-direction:column;padding:14px 0;gap:3px}header time{margin-left:31px;font-size:12px}.hero{display:block;padding:22px 19px}.art{display:none}
+.strip,.head{align-items:flex-start;flex-direction:column;gap:10px}#filters{gap:0 15px}#filters button{padding:7px 0;font-size:13px}#search{width:100%}.row{grid-template-columns:1fr 19px;gap:4px 12px}.cols{display:none}.pid,.name,.status{grid-column:1}.status,.pid{font-size:12px}.name{font-size:15px}
+.package summary:after{grid-row:2;grid-column:2}.issue{grid-template-columns:1fr;gap:4px}.info{padding:12px 14px}.head{margin-top:20px}#scope{padding:12px}#scope summary{line-height:1.7}
+}
+@media print{body{background:white;font-size:11pt}.hero{background:white;color:black;padding-inline:0}.hero p{color:black}.art,.strip button,#filters,#search{display:none}.package{break-inside:avoid}.fix{break-inside:avoid}main{max-width:none}}
+</style>
+</head>
+<body>
+<main>
+<header><b><svg width="23" height="25" viewBox="0 0 24 26" fill="none" aria-hidden="true"><path d="M12 1 22 5v7c0 6-5 10-10 13C7 22 2 18 2 12V5Z" fill="#174cb4"/><path d="m7 12 3 3 7-7" stroke="white" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"/></svg>交付包隐私核查</b><time id="stamp"></time></header>
+<noscript>此离线报告需要浏览器启用 JavaScript。同目录的 report.json 保留完整记录。</noscript>
+<section class="hero"><div><h1 id="title">正在载入本地报告</h1><p id="lead"></p></div>
+<svg class="art" viewBox="0 0 230 146" fill="none" aria-hidden="true">
+<path d="M29 24 87 12l19 15 15 90-73 13z" fill="#254e81" stroke="#95b8e0" stroke-width="1.5"/>
+<path d="M43 43 82 36M46 55l49-9M49 82l49-9M52 95l41-8M54 107l30-6" stroke="#a3c3e4" stroke-width="4" stroke-linecap="round"/>
+<path d="m43 71 59-11" stroke="#f2b078" stroke-width="10"/>
+<path d="M96 17h70l21 22v91H96z" stroke="#eef8ff" stroke-width="2" fill="#eff8ff"/><path d="M166 16v23h21" fill="#b6cee7"/>
+<path d="M111 38h36m-36 14h59m-59 33h55m-55 14h34m-34 13h24" stroke="#6489b2" stroke-width="4" stroke-linecap="round"/>
+<rect x="108" y="62" width="66" height="12" rx="3" fill="#14335e"/>
+<path d="M169 94h42v19c0 13-12 22-21 26-9-4-21-13-21-26Z" fill="#62e0c6" stroke="#14335e" stroke-width="4"/><path d="m181 113 7 7 12-15" stroke="#14335e" stroke-width="4" stroke-linecap="round" stroke-linejoin="round"/>
+</svg></section>
+<section class="strip"><div><p id="coverage"></p><p id="image"></p></div>
+<button id="verify"><svg width="17" height="17" viewBox="0 0 20 20" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.8"><circle cx="8" cy="8" r="6"/><path d="m12 12 6 6m-13-10 2 2 4-4"/></svg>核对手里的文件</button>
+<input type="file" id="files" multiple hidden></section>
+<div id="matched" aria-live="polite"></div>
+<details id="scope"><summary>检查范围、未覆盖内容和定位方法</summary><div id="limits"></div></details>
+<section aria-label="文件清单">
+<div class="head"><h2>逐包记录</h2><input id="search" type="search" placeholder="查包名、编号、指纹或风险类别" aria-label="筛选文件"></div>
+<div id="filters"></div>
+<div id="count" aria-live="polite"></div>
+<div class="sheet"><div class="row cols"><span>编号</span><span>交付文件</span><span class="size">大小</span><span class="files">包内文件</span><span>核查结果</span></div>
+<div id="list"></div></div>
+</section>
+<footer>仅在本机处理。页面不含命中原文、截图或 OCR 正文，也不会上传选中的文件。报告包含文件指纹和检查结果，仅供本地核对。</footer>
+</main>
+<script type="application/json" id="data">@@REPORT@@</script>
+<script>
+'use strict';
+const $=id=>document.getElementById(id);
+const D=JSON.parse($('data').textContent), T=D.totals, P=D.packages;
+const labels={stop:'暂停外发',review:'需复核',gap:'有缺口',ok:'未见风险项',note:'已记录'};
+const create=(tag,text,cls)=>{const e=document.createElement(tag);if(text!=null)e.textContent=text;if(cls)e.className=cls;return e};
+const order=['stop','review','gap','note'];
+const issues=new Map(P.map(p=>[p.id,[]]));
+for(const g of D.groups){
+ const by=new Map();
+ for(const [id,pos] of g.locations){if(!by.has(id))by.set(id,[]);by.get(id).push(pos)}
+ for(const [id,positions] of by)issues.get(id).push({...g,positions});
+}
+for(const p of P){
+ p.rows=issues.get(p.id).sort((a,b)=>order.indexOf(a.level)-order.indexOf(b.level));
+ p.state=order.slice(0,3).find(v=>p.rows.some(r=>r.level===v))||'ok';
+}
+const num=key=>P.filter(p=>p.state===key).length;
+$('stamp').textContent=D.time+'（北京时间）';
+const title=$('title'), lead=$('lead');
+if(D.demo){
+ title.textContent='路径命中从 1 处降至 0 处';
+ lead.textContent='同一个嵌套 ZIP 示例，两种配置写法。第一份用了模拟本机路径，第二份改用相对路径。检查器只读文件，没有自动修改原件。';
+}else{
+ title.textContent=num('stop')?num('stop')+' 份文件有高风险命中':num('review')?num('review')+' 份文件需要复核':num('gap')?'有内容未能完整检查':'本次规则未检出风险项';
+ lead.textContent='共检查 '+P.length+' 份输入。'+(num('stop')?'存在疑似凭据或校验异常，未核实前请暂停外发。':'')+'文件名默认隐藏，按输入顺序编号。可用下方按钮在本地匹配原件。';
+
+}
+$('coverage').textContent=('共 '+P.length+' 份输入')+'，读取 '+(T.file||0).toLocaleString('zh-CN')+' 个文件条目'+(T.commit?'，另查 '+T.commit+' 个 Git 提交和 '+(T.tag||0)+' 个标签':'')+'。';
+$('image').textContent=T.unique_images?'去重后有 '+T.unique_images+' 张位图，'+(T.ocr_ok||0)+' 张识别到文字'+(T.ocr_empty?'，'+T.ocr_empty+' 张未读出文字':'')+(T.ocr_off?'，'+T.ocr_off+' 张未执行或识别失败':'')+'。'+(D.groups.some(g=>g.code==='svg')?'SVG 仅检查源码。':''):'没有读取到位图。';
+const notes=[
+ '检查文件名、可解析的文本与元数据、隐藏配置、常见凭据格式、联系方式及本地路径。规则可能误报或漏报，未联网验证任何凭据，也不判断公开授权。',
+ '编号按输入顺序分配。展开一行查看 SHA-256 和位置。# 表示这一层包内的条目序号，从 1 开始，含目录，按归档原顺序计入不同名称。历史文件用 Git 对象号前缀定位。行号从 1 开始，OCR 行号指识别结果。',
+ '图片检查覆盖常见元数据和可识别文字。未判断人脸、二维码、图形外观、SVG 渲染效果及视频声音。未支持格式、超限、加密和损坏的内容均可能留下缺口。',
+ '“核对手里的文件”只比对字节指纹，不会重新扫描。相同指纹不代表来源经过认证或适合公开。报告中“未见风险项”仅指本次自动检查范围。'
+];
+if(T.bundles)notes.push('Git 包内读取了 '+(T.blob||0)+' 个文件对象、'+(T.tree||0)+' 个目录树、'+(T.commit||0)+' 个提交和 '+(T.tag||0)+' 个标签，检查 '+(T.signatures||0)+' 处署名的邮箱格式。隐私邮箱仍会显示账号或署名。没有访问包外仓库、远端分支或发布页。');
+if(T.checksums)notes.push('有 '+T.checksums+' 条包内 SHA-256 记录与对应成员一致，重复包分别计数。只核对清单所列内容，未验证发布者身份。');
+for(const note of notes)$('limits').append(create('p',note));
+const filters=[['all','全部',p=>true],['stop','暂停外发',p=>p.state==='stop'],['review','需复核',p=>p.rows.some(x=>x.level==='review')],['gap','有缺口',p=>p.rows.some(x=>x.level==='gap')],['ok','未见风险项',p=>p.state==='ok']];
+let active='all';
+function choose(id){active=id;draw()}
+for(const [id,name,pred] of filters){
+ const n=P.filter(pred).length;
+ if(n||id==='all'){
+ const b=create('button',name+' '+n);b.dataset.filter=id;b.addEventListener('click',()=>choose(id));$('filters').append(b);
+ }
+}
+function size(n){return n>=1048576?(n/1048576).toFixed(2)+' MiB':n>=1024?(n/1024).toFixed(1)+' KiB':n+' B'}
+function groupView(row){
+ const issue=create('div',null,'issue');
+ const desc=create('div',row.detail);
+ const lines=row.lines.length?'　第 '+row.lines.join('、')+' 行':'';
+ desc.append(create('span',row.source+'　'+row.positions.join('， ')+lines));
+ issue.append(create('b',row.title,row.level),desc);
+ return issue;
+}
+function packageView(p){
+ const box=create('details',null,'package');box.id=p.id;
+ const summary=create('summary',null,'row');
+ const label=labels[p.state];
+ summary.append(create('span',p.id,'pid'),create('span',p.name,'name'),create('span',p.sha?size(p.size):'—','size'),
+  create('span',String(p.counts.file||0),'files'),create('span',label,'status '+p.state));
+ const info=create('div',null,'info');
+ if(p.sha){const line=create('p','SHA-256　');line.append(create('span',p.sha,'hash'));info.append(line)}
+ const c=p.counts;
+ info.append(create('p','文本 '+(c.text||0)+' 项，位图 '+(c.images||0)+' 项'+(c.blob?'，含 '+c.blob+' 个 Git 文件对象':'')+(c.checksums?'，'+c.checksums+' 条清单记录相符':'')+'。','muted'));
+ for(const row of p.rows)if(row.level!=='note')info.append(groupView(row));
+ const more=p.rows.filter(row=>row.level==='note');
+ if(more.length){
+  const sub=create('details',null,'notes');
+  sub.append(create('summary','查看示例、署名与检查记录（'+more.length+' 组）'));
+  for(const row of more)sub.append(groupView(row));
+  info.append(sub)
+ }
+ if(p.state==='ok')info.append(create('p','在已检查的范围内没有待复核命中。','ok'));
+ box.append(summary,info);
+ if(D.demo && p.state==='review')box.open=true;
+ return box;
+}
+function draw(){
+ const text=$('search').value.trim().toLowerCase();
+ const pred=filters.find(([id])=>id===active)[2];
+ const filtered=P.filter(p=>pred(p)&&[p.id,p.name,p.sha,...p.rows.map(g=>g.title+' '+g.source)].join(' ').toLowerCase().includes(text));
+ for(const b of $('filters').children)b.setAttribute('aria-pressed',String(b.dataset.filter===active));
+ $('count').textContent='显示 '+filtered.length+' / '+P.length+' 份。展开文件可查看定位和指纹，同一文件可出现在多个分类。';
+ $('list').replaceChildren();
+ const priority=p=>order.includes(p.state)?order.indexOf(p.state):3;
+ for(const p of filtered.sort((a,b)=>priority(a)-priority(b)))$('list').append(packageView(p));
+ if(!filtered.length)$('list').append(create('div','当前条件下没有文件。','dry'));
+}
+$('search').addEventListener('input',draw);
+draw();
+async function match(files){
+ const target=$('matched');target.replaceChildren();
+ let i=0;
+ for(const f of files){
+  i++;const item=create('p','正在本机计算第 '+i+' 份文件的指纹…');target.append(item);
+  try{
+   if(f.size>128*1048576)throw Error();
+   const bytes=await crypto.subtle.digest('SHA-256',await f.arrayBuffer());
+   const sha=Array.from(new Uint8Array(bytes),b=>b.toString(16).padStart(2,'0')).join('');
+   const found=P.filter(p=>p.sha===sha);
+   item.replaceChildren(document.createTextNode('第 '+i+' 份　'));
+   if(!found.length){item.append('与本报告的输入均不一致。');item.className='review'}
+   for(const p of found){
+    const b=create('button','与 '+p.id+' 完全一致，查看记录');
+    b.addEventListener('click',()=>{$('search').value=p.id;choose('all');const box=$(p.id);box.open=true;box.scrollIntoView({block:'center'});box.querySelector('summary').focus({preventScroll:true})});
+    item.append(b)
+   }
+  }catch(e){item.textContent='第 '+i+' 份未能比对。浏览器需要支持本地 SHA-256，文件上限为 128 MiB。'}
+ }
+}
+$('verify').addEventListener('click',()=>$('files').click());
+$('files').addEventListener('change',event=>{match(Array.from(event.target.files));event.target.value=''});
+document.addEventListener('dragover',event=>{event.preventDefault();document.body.classList.add('drop')});
+document.addEventListener('dragleave',event=>{if(!event.relatedTarget)document.body.classList.remove('drop')});
+document.addEventListener('drop',event=>{event.preventDefault();document.body.classList.remove('drop');match(Array.from(event.dataTransfer.files))});
+</script>
+</body>
+</html>

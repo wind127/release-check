@@ -1,0 +1,24 @@
+# Generated reports may include private file fingerprints.
+/reports/
+/.qa/
+/copies/
+*.zip
+*.tgz
+*.tar
+*.bundle
+*.sha256
+*.log
+*.env
+.env.*
+*.pem
+*.key
+*.pfx
+__pycache__/
+*.py[cod]
+.venv/
+.pytest_cache/
+.vscode/
+.idea/
+.codex/
+.DS_Store
+Thumbs.db
