@@ -16,8 +16,10 @@ from privacy_tools import SOURCES
 from git_scope import executable
 
 EVENTS = {'pre-commit': 'hook-commit', 'commit-msg': 'hook-message', 'pre-push': 'hook-push'}
-MODULES = ('preflight.py', 'publish.py', 'git_scope.py', 'scanner.py', 'privacy_tools.py', 'checks.py')
-ENGINE = ('audit.py', 'archives.py', 'bundle.py', 'media.py', 'rules.py', 'winocr.py', 'ocr.ps1')
+MODULES = ('preflight.py', 'publish.py', 'git_scope.py', 'scanner.py', 'privacy_tools.py', 'checks.py',
+           'verified_sites.py', 'evidence.py', 'pe_review.py', 'media_review.py', 'public_history.py')
+ENGINE = ('audit.py', 'archives.py', 'bundle.py', 'media.py', 'rules.py', 'winocr.py', 'ocr.ps1',
+          'icon_frames.py', 'strict_png.py', 'gif_lzw.py')
 
 
 def git(*args, optional=False):
@@ -77,7 +79,7 @@ def install(args):
     tools = checked_tools(manifest)
     files = {Path('scripts', name): (HERE / 'scripts' / name).read_bytes() for name in MODULES}
     files.update({Path('engine', name): (HERE.parents[1] / name).read_bytes() for name in ENGINE})
-    for name in ('agents/openai.yaml', 'references/workflow.md', 'SKILL.md'):
+    for name in ('agents/openai.yaml', 'references/workflow.md', 'SKILL.md', 'tests/test_visual_evidence.py'):
         files[Path(name)] = (HERE / name).read_bytes()
     for key, (repo, revision, path, digest) in SOURCES.items():
         target = Path('rulesets', key + '.py')
@@ -95,7 +97,7 @@ def install(args):
         files[target] = content
         tools[key] = {'path': str(dest / target), 'sha256': digest}
     scratch.mkdir(mode=0o700, parents=True, exist_ok=True)
-    settings = dict(skill='github-preflight', scratch=str(scratch), tools=tools,
+    settings = dict(prior, skill='github-preflight', scratch=str(scratch), tools=tools,
                     reviewed=prior.get('reviewed', []))
     files[Path('local.json')] = (json.dumps(settings, indent=2) + '\n').encode()
     for name, content in files.items():

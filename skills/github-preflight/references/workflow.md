@@ -1,5 +1,18 @@
 # 操作流程
 
+## 公开历史复用
+
+只对确认已经公开的 GitHub 仓库运行。首次在发布准备阶段建立本机基线，推送完成并核实公开默认分支后再运行同一命令更新。需要本地已有该分支的完整对象。将 SCRIPT 换为安装目录中 scripts/preflight.py 的绝对路径。
+
+~~~shell
+python -I -B -X utf8 SCRIPT baseline --repo OWNER/REPO
+~~~
+
+- 首次检查公开默认分支全部历史和快照。只有通过且匿名读取的远端 HEAD、目标、规则及证据未变才写入安装目录 public-baselines.json。仓库内文件不能作为基线。
+- 已登记目标的新分支、新标签和 Release 会自动匿名读取 GitHub 公开 Git 引用。只发送仓库地址，不发本地对象号或结果。仅复用同一目标、同一默认分支、仍可公开访问并且是待发提交祖先的已审提交。查看 public-history-reused 计数。正常增量推送仍按远端实际旧对象检查。
+- 复用时仍查新增历史、所有附注标签及当前交付快照。Release 每次查实际说明和全部附件。网络异常、规则或证据变化、无法验证祖先等情况退回全扫。浅仓、异常历史和缺对象须先补齐。首次公开绝不使用缓存。
+- 登记失败不影响正常全量检查。不可为了通过而自行填入旧提交号、改写历史或另建无关分支。
+
 ## 首次公开和私转公
 
 按 [Trail of Bits 开源清单](https://github.com/trailofbits/skills/blob/main/plugins/open-sourcing/skills/open-sourcing/SKILL.md) 复核许可、依赖、署名、素材来源、版本、发布说明、测试和维护边界。先检查本地提交和文件，再发往获准的目标。禁止为检查而擅自上传。已有私库的本地检查和远程只读预检分开执行。
@@ -25,6 +38,21 @@ python -I -B -X utf8 PUBLISH --repo OWNER/REPO release --tag TAG --notes NOTES_F
 
 每件手动上传的附件都列入 --asset。没有附件时才使用 --source-only。自定义标题使用 --title。发布前读取并检查每个实际文件，禁止通配符误传。软件包上传、替换附件或更新已有发布时，复核全部变更和实际待上传文件，用 files、release 模式检查并在外发前重算摘要。发布工具仅实现已有标签的新 Release 和已有私库转公，其他操作须另按实际目标执行等效审查。
 
+## 程序与构建来源
+
+先在受信任、干净且与目标标签一致的源码环境构建并记录实际产物。查依赖、版本、构建日志、签名或可重复构建结果，确认产物来自该源码。执行以下命令中的 receipt 只记录结果，不能独立证明构建过程可信。只对本次已核实的构建输出使用，不能事后用待审下载件给自己背书。
+
+~~~shell
+python -I -B -X utf8 SCRIPT receipt --output PRIVATE_RECORD PORTABLE_ZIP APP_EXE
+python -I -B -X utf8 PUBLISH --repo OWNER/REPO release --tag TAG --notes NOTES_FILE --asset PORTABLE_ZIP --asset APP_EXE --build-record PRIVATE_RECORD
+~~~
+
+PRIVATE_RECORD 必须是仓库外的新文件。receipt 记录干净工作树的 HEAD 和 SHA-256，传入所有含 PE 的实际上传件，ZIP 内有程序时传外层 ZIP。按实际文件删减参数。记录只留本机，不能当作附件。发布器把记录与标签所指的提交和实际待发副本逐项比对，记录不符会阻断。具有独立逐成员构建证明的包仍按原有专用核验处理。
+
+- 检查器不运行输入的 EXE。它检查 PE 结构、可读字符串、调试路径、资源、附加数据、嵌套 ZIP 及支持的 PyInstaller 数据。证书表的结构检查不能证明签名可信。未识别的加壳、PYZ 或图像资源等需补查。核验构建来源不能消除其他风险。
+- 简单 SVG 只有受限几何与属性可以自动确认。纯色 PNG 须校验全部像素及区块。其他图片按 OCR、元数据与人工证据逐项检查。核验低风险格式时同样扫描文本、名称、嵌套成员和元数据。无须为了通过检查更改软件形态。
+- 仅 PASS 且退出码 0 表示本轮通过。REVIEW 标识仍需复核的内容，BLOCK 表示具体风险或严重错误。两者都不会推送或发布。不要将未知格式描述为已确认泄露。
+
 ## 审查和执行
 
 核对原始风险位置时只在本地查看，报告中的 object 是 Git 对象或文件摘要前缀，line 为可用行号。仅确认具体样例或已获准公开的署名属于误报后，才能将该项 reviewable 为真的完整 id 写进安装目录 local.json 的 reviewed 数组。记录只对应确切路径、内容及规则类别。任何修改都会使原记录失效。禁止按文件类型、测试目录、整类或整仓库豁免。不可放行工具错误、缺口、真实泄露、未经审阅的署名或 Gitleaks 命中。
@@ -38,3 +66,16 @@ publish.py 不带 --apply 只读检查。人工清单、实际目标、账号、
 - [RepoPrivacyGuardian](https://github.com/Okavango-SAS/RepoPrivacyGuardian) 与 [find-private-info-before-publishing](https://github.com/jenny-gecglr/find-private-info-before-publishing) 仅复用已固定并校验的扫描规则。不要启动它们的改写、发布或外传功能。
 - 按快照检查文档及工作流，使用 [lychee](https://github.com/lycheeverse/lychee)、[actionlint](https://github.com/rhysd/actionlint)、[zizmor](https://github.com/zizmorcore/zizmor)。新增或删除目标页面时还需检查其他文档指向它的链接。
 - Git 钩子仅覆盖正常执行钩子的本机 Git 操作。没有远端时也检查初次提交。明确仅指向其他平台的仓库不自动启用。签名提交、非标准推送和特殊文件若无法完整核查，应暂停并说明。
+
+## 快照复核
+
+- 单一 origin 目标的提交与推送可使用安装目录下的 snapshot-reviews.json。仅在核对实际目标、逐项人工复核后登记。远端地址摘要和清单摘要必须同时匹配。清单由完整快照中所有相对路径与原始字节的 SHA-256 排序生成，不读取项目提供的审批。远端、文件或路径有变，原记录不再适用，执行常规检查并重新核实任何命中。
+- 对可复核的隐私告警，先定位每一条命中，核实不存在真实敏感数据。同一内容同类命中必须能唯一定位到登记行。按 verified_sites.scope_id 绑定目标、快照、路径与内容对应的命中编号、类别和确切行号。不要把快照记录转存为通用批准。身份、附件、Gitleaks、工具异常和覆盖缺口不能这样确认。只记录脱敏位置和摘要。
+- 对前端入口，先验证真实站点目录、静态服务或打包输出。依赖资源还要核实锁文件、安装来源和产物一致性。动态片段须核实导航、唯一视图、路由及实际行为。每页完整登记路径、出现次数和逐项资源摘要。只在隔离副本映射已验证的文件或把动态视图显式表示为同名片段。保留原始 URL 和所有片段检查，不修改上传内容，不执行项目代码。缺失资源、异常、错误片段或链接检查失败均阻止发布。
+- 复核后使用相同输入重新运行对应模式。检查新增的 reviewed-scoped 和 verified-site 计数，核实与实际清单一致。发布附件、首次公开或多目标推送不能套用本次单目标复核。
+
+## 逐帧与二进制复验
+
+- 静态 PNG 校验区块、元数据、压缩流和像素行。ICO 检查 PNG 帧，单帧 GIF 核对数据子块、LZW 结束码和注释。简单纯色证据充分时不依赖 OCR。其他图像无文字时须先成功执行 OCR，再人工复核浅色和深色背景、去透明层原色、二维码与画面。只有明确无隐私疑点才可用 evidence.image_record 在安装目录 visual-reviews.json 登记。记录绑定对象、路径、帧位置、原始字节和像素。逐帧复核需 Pillow、NumPy 和 OpenCV。无法完成时保留待复核状态。
+- 安装目录若有专用 references/local-verification.md，在核验对应构建前先读它。专用复核器和本机记录不随公共安装包提供。仅逐件登记并独立复现的构建才可调用本机 scripts/runtime_proof.py。运行时按具体附件、嵌套路径、摘要、来源、类别和行号验证。缺少证据、输入不符或有新命中时不能继续。不得从待审项目导入验证器或批量接受风险。
+- 可在安装目录运行 python -I -B -X utf8 tests/test_visual_evidence.py 验证逐帧复核。构建来源记录不能替代对实际程序、源码、导出常量和嵌套内容的隐私检查。

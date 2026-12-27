@@ -94,7 +94,11 @@ def prepare(repo, args, folder):
                     gate.metadata('about', text.encode())
             expose(repo, gate, info[3])
         else:
-            release(repo, gate, args.tag, notes, assets, args.title)
+            release(repo, gate, args.tag, notes, assets, args.title,
+                    allow_history=json.loads(start)[2][2] == 'public')
+            if gate.pe_assets or getattr(args, 'build_record', None):
+                commit = repo.resolve('refs/tags/' + args.tag + '^{commit}')
+                gate.build_source(commit, getattr(args, 'build_record', None))
 
     report = run(repo, check)
     if report['result'] != 'PASS' or not args.apply:
@@ -126,6 +130,8 @@ def main():
     rel.add_argument('--tag', required=True)
     rel.add_argument('--notes', required=True, type=Path)
     rel.add_argument('--title')
+    rel.add_argument('--build-record', type=Path,
+                     help='Trusted local build receipt for PE assets. Never uploaded.')
     group = rel.add_mutually_exclusive_group(required=True)
     group.add_argument('--asset', dest='assets', type=Path, action='append')
     group.add_argument('--source-only', action='store_true')

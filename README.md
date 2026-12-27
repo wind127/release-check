@@ -28,6 +28,8 @@ Success prints **Demo OK** and a path under `reports/`. The same folder contains
 
 The optional [GitHub Preflight skill](skills/github-preflight/SKILL.md) checks the Git index, outgoing history, branch names, annotated tag identities, release notes and actual upload files. A blocking finding, tool failure or incomplete scan stops the operation. Run [the publication checklist](skills/github-preflight/references/workflow.md) for GitHub-only surfaces such as PRs, old downloads and Actions logs.
 
+The gate returns **PASS**, **REVIEW** or **BLOCK**. Basic shapes and verified single-color images can pass automatically. Incomplete evidence pauses the affected operation. Private data, credentials and integrity failures block it. For existing public repositories, [register a verified baseline](skills/github-preflight/references/workflow.md#公开历史复用) to reuse audited ancestors while checking new commits, tags and deliverables. The scanner inspects PE files without running them. [Capture the source revision and artifact hashes](skills/github-preflight/references/workflow.md#程序与构建来源) at build time for a Windows release.
+
 Install from a reviewed checkout with Python 3.10+, a recent Git with configuration-based hooks (tested on 2.56), and a trusted local tool manifest. Supply a JSON array with one object per executable. Each object needs a `file` basename and its verified `sha256`. Put the four binaries (Gitleaks, lychee, actionlint and zizmor) beside that manifest. The example assumes a sibling `tools` directory and a private scratch directory outside this checkout.
 
 ~~~shell

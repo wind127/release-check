@@ -5,12 +5,14 @@ from itertools import islice
 from pathlib import PurePosixPath
 import re
 import stat
+import struct
 import unicodedata
 
 from archives import ISSUES, MAX_INPUT, walk
 from bundle import read_bundle
 from media import MEDIA_RULES, inspect_media
 from rules import RULES, scan_text
+from icon_frames import unpack_ico, check_gif
 
 MIB = 1 << 20
 CHECKS = {**RULES, **ISSUES, **MEDIA_RULES,
@@ -19,12 +21,17 @@ CHECKS = {**RULES, **ISSUES, **MEDIA_RULES,
     'env': ('review', '私有配置或工作记录', '文件名对应环境配置、身份资料、历史、缓存或本地数据库。'),
     'hidden': ('review', '隐藏工作目录', '文件名指向版本库、编辑器或助手的本地工作目录。'),
     'binary': ('gap', '二进制或未知编码', '未能按受支持的文本或媒体格式解析，未判断正文。'),
+    'simple_svg': ('note', '简单矢量图', '已核对受限几何元素、属性与源码。'),
+    'uniform_png': ('note', '单色 PNG', '核对了像素、压缩数据、透明层与区块。'),
+    'verified_binary': ('note', '二进制复验完成', '包、构建、来源和逐成员证据一致。'),
+    'verified_nested': ('note', '已逐行复核', '包、嵌套路径、成员摘要、行号和命中类别均已核对。'),
     'limited': ('gap', '已达到处理上限', '本项超出文本、图片或命中数量上限。'),
     'bundle': ('gap', 'Git 包未完整读取', '损坏、过大、增量或不支持的 Git bundle，未访问包外仓库。'),
     'embedded': ('gap', '历史中的其他容器', 'Git 对象中另有归档或嵌入数据，没有继续解包。'),
     'ocr_off': ('gap', '图片文字未读取', 'OCR 不可用、运行失败、超限或本次未启用。'),
     'ocr_empty': ('gap', '图片未识别出文字', '本机 OCR 未返回文字。图像内容仍未确认。'),
     'ocr_ok': ('note', '图片已做文字识别', '仅扫描 OCR 返回的文字。图像中的人脸、二维码和识别遗漏仍需视觉核对。'),
+    'verified_visual': ('note', '逐帧复核完成', 'OCR 成功，人工已核实图形、文字、透明层与二维码。'),
     'checksum': ('stop', '文件校验不一致', '清单中记录的 SHA-256 与同包对应成员不一致。'),
     'checksum_gap': ('gap', '清单未核完', '清单格式不支持、对应成员缺失或成员不唯一。'),
     'svg': ('gap', '图形外观未核对', '已扫描 SVG 源码，未渲染矢量图、外部链接或嵌入资源。'),
@@ -91,8 +98,9 @@ def get_findings(text):
 
 
 class Audit:
-    def __init__(self, ocr=True):
+    def __init__(self, ocr=True, evidence=None):
         self.ocr = ocr
+        self.evidence = evidence
         self.packages = []
         self.cache = {}
         self.images = {}
@@ -118,7 +126,7 @@ class Audit:
         if line:
             item['lines'].add(line)
 
-    def text(self, loc, text, source, cache=False):
+    def text(self, loc, text, source, cache=False, chain=()):
         key = loc[2]
         if cache and key in self.cache:
             hits = self.cache[key]
@@ -127,7 +135,9 @@ class Audit:
             if cache and len(self.cache) < 30000 and len(hits) < 200:
                 self.cache[key] = hits
         for code, line in hits:
-            self.hit(loc, code, source, line)
+            reviewed = (chain and source == '正文' and self.evidence is not None and
+                        self.evidence.reviewed(loc[0].get('_key'), chain, key, code, line, 'zip'))
+            self.hit(loc, 'verified_nested' if reviewed else code, source, line)
 
     def name(self, loc, name):
         safe = (loc[0], loc[1], digest(name.encode('utf-8', 'surrogatepass')), loc[3])
@@ -135,7 +145,7 @@ class Audit:
             self.hit(safe, code, '名称')
         self.text(safe, unicodedata.normalize('NFKC', name), '名称')
 
-    def content(self, loc, name, raw, source):
+    def content(self, loc, name, raw, source, chain=()):
         pkg, place, key, test = loc
         self.seen.add(key)
         if raw.startswith((b'# v2 git bundle', b'# v3 git bundle')):
@@ -146,7 +156,32 @@ class Audit:
             return
         if name.lower().endswith('.bundle'):
             self.hit(loc, 'bundle', source)
-        is_image, codes, strings = inspect_media(name, raw)
+        if self.evidence is not None and self.evidence.executable is not None and (
+                raw.startswith(b'MZ') or name.lower().endswith(('.exe', '.dll', '.pyd', '.scr', '.sys', '.ocx'))):
+            verified = bool(chain and source == '正文' and
+                            self.evidence.binary(pkg.get('_key'), chain, key))
+            self.evidence.executable(pkg['_key'], raw, verified)
+            if verified:
+                self.hit(loc, 'verified_binary', source)
+            return
+        if name.lower().endswith('.ico') or raw.startswith(b'\x00\x00\x01\x00'):
+            try:
+                frames = unpack_ico(raw)
+            except (ValueError, IndexError, OverflowError, struct.error):
+                self.hit(loc, 'media_unknown', 'ICO')
+            else:
+                for i, frame in enumerate(frames):
+                    slot = f'{place} / ICO {i+1} of {len(frames)}'
+                    self.content((pkg, slot, digest(frame), test), 'frame.png', frame, source)
+                return
+        if raw.startswith((b'GIF87a', b'GIF89a')):
+            try:
+                is_image, codes, strings = True, [], check_gif(raw)
+            except Exception:
+                self.hit(loc, 'media_partial', 'GIF')
+                is_image, codes, strings = inspect_media(name, raw)
+        else:
+            is_image, codes, strings = inspect_media(name, raw)
         for code in codes:
             self.hit(loc, code, '元数据')
         for text in strings:
@@ -157,6 +192,9 @@ class Audit:
                 self.text(loc, raw.decode('utf-8', 'replace'), source, True)
         if is_image:
             pkg['counts']['images'] += 1
+            if self.evidence is not None and not codes and self.evidence.uniform_png(raw):
+                self.hit(loc, 'uniform_png', '图片')
+                return
             self.media_locations[key].append(loc)
             if self.ocr and key not in self.images and len(raw) <= 12*MIB and self.bytes_queued + len(raw) <= 96*MIB and len(self.images) < 256:
                 self.images[key] = raw
@@ -169,16 +207,21 @@ class Audit:
             self.hit(loc, 'embedded', source)
             return
         if name.lower().endswith('.svg') or b'<svg' in raw[:500].lower():
-            self.hit(loc, 'svg', source)
+            simple = self.evidence is not None and self.evidence.simple_svg(raw)
+            self.hit(loc, 'simple_svg' if simple else 'svg', source)
         try:
             t = decode(raw)
         except UnicodeError:
             t = None
         if t is None or raw.startswith((b'%PDF', b'MZ\x90', b'\x7fELF')):
-            self.hit(loc, 'binary', source)
+            verified = (chain and source == '正文' and self.evidence is not None and
+                        self.evidence.binary(pkg.get('_key'), chain, key))
+            if not verified and self.evidence is not None and self.evidence.opaque is not None:
+                self.evidence.opaque(pkg['_key'], raw)
+            self.hit(loc, 'verified_binary' if verified else 'binary', source)
             return
         pkg['counts']['text'] += 1
-        self.text(loc, t, source, True)
+        self.text(loc, t, source, True, chain)
 
     def git(self, loc, raw):
         pkg, place, key, _ = loc
@@ -242,9 +285,11 @@ class Audit:
             except (ValueError, UnicodeError):
                 self.hit(loc, 'checksum_gap', '校验清单')
 
-    def add(self, path):
+    def add(self, path, object_key=None):
         pid = f'P{len(self.packages) + 1:02d}'
         pkg = dict(id=pid, name=filetype(path.name), sha='', size=0, counts=Counter())
+        if object_key is not None:
+            pkg['_key'] = object_key
         self.packages.append(pkg)
         fallback = (pkg, '外层文件', pid, False)
         try:
@@ -286,6 +331,8 @@ class Audit:
                     try:
                         self.text(loc, decode(data) or data.decode('utf-8'), '包内元数据', True)
                     except UnicodeError:
+                        if self.evidence is not None and self.evidence.opaque is not None:
+                            self.evidence.opaque(pkg['_key'], data)
                         self.hit(loc, 'binary', '包内元数据')
                 elif kind in ('file', 'archive'):
                     hashes[chain].append(fingerprint)
@@ -296,7 +343,7 @@ class Audit:
                                 lists.append((loc, chain, data))
                             else:
                                 self.hit(loc, 'checksum_gap', '校验清单')
-                        self.content(loc, name, data, '正文')
+                        self.content(loc, name, data, '正文', chain[1:] if object_key else ())
             self.manifests(hashes, lists)
             if path.stat().st_size != len(raw) or path.stat().st_mtime_ns != st.st_mtime_ns or file_hash(path) != key:
                 self.hit(fallback, 'unreadable', '输入')
@@ -322,7 +369,9 @@ class Audit:
                 if compact != text:
                     results.update(get_findings(compact))
             for loc in locations:
-                self.hit(loc, code, '图片')
+                verified = (code == 'ocr_empty' and self.evidence is not None
+                            and self.evidence.image(loc, self.images[key]))
+                self.hit(loc, 'verified_visual' if verified else code, '图片')
                 if text:
                     for check, line in sorted(results):
                         self.hit(loc, check, '图片文字', line)

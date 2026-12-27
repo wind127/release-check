@@ -1,5 +1,6 @@
 """Never publish from this entry point. Exit 0 only after all selected checks pass."""
 import argparse
+from hashlib import sha256
 import json
 from pathlib import Path
 import re
@@ -8,6 +9,7 @@ import tempfile
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import checks
+import public_history
 from git_scope import Git, parse_updates
 from scanner import Gate, configuration, plain
 
@@ -40,20 +42,31 @@ def commit(repo, gate):
         gate.snapshot(repo.snapshot(None), changed)
 
 
-def scan_history(repo, gate, tip, base=None, snapshot=True):
+def scan_history(repo, gate, tip, base=None, snapshot=True, *, reviewed=None, delivery=False):
     if base:
         try:
             repo.resolve(base)
         except RuntimeError:
             base = None  # new remote, or unknown baseline: include every ancestor
+    if reviewed:
+        base = reviewed
+        gate.notes['public-history-reused'] += 1
+        gate.scope.update(b'public-history:' + base.encode() + b':' + tip.encode())
     log = base + '..' + tip if base else tip
     gate.external(checks.run_gitleaks(gate.tools, repo.root, 'history', log))
+    # Git.history also checks all tag objects when the commit range is empty.
     gate.history(repo.history(tip, base))
     if snapshot:
-        gate.snapshot(repo.snapshot(tip))
+        def entries():
+            for path, data in repo.snapshot(tip):
+                if delivery or reviewed:
+                    gate.file(path, data)
+                yield path, data
+
+        gate.snapshot(entries(), directory_scan=bool(delivery or reviewed))
 
 
-def push(repo, gate, updates):
+def push(repo, gate, updates, destination=b''):
     seen = set()
     for _, new, dest, old in updates:
         if not new.strip('0'):
@@ -62,7 +75,9 @@ def push(repo, gate, updates):
         if (new, old) in seen:
             continue
         seen.add((new, old))
-        scan_history(repo, gate, new, old if old.strip('0') else None)
+        base = old if old.strip('0') else None
+        reviewed = None if base else public_history.reusable(repo, new, destination)
+        scan_history(repo, gate, new, base, reviewed=reviewed)
 
 
 def expose(repo, gate, remote=None):
@@ -79,13 +94,14 @@ def expose(repo, gate, remote=None):
         raise ValueError('scope-changed')
 
 
-def release(repo, gate, tag, notes, assets, title):
+def release(repo, gate, tag, notes, assets, title, *, allow_history=True):
     repo._run('check-ref-format', 'refs/tags/' + tag)
     ref = 'refs/tags/' + tag
     oid = repo.resolve(ref)
     gate.metadata('ref', ref.encode())
     gate.metadata('title', (title or tag).encode())
-    scan_history(repo, gate, oid)
+    reviewed = public_history.reusable(repo, oid) if allow_history else None
+    scan_history(repo, gate, oid, reviewed=reviewed, delivery=True)
     if notes is None:
         raise ValueError('release-notes-required')
     gate.file(notes.name, plain(notes), artifact=True)
@@ -112,6 +128,26 @@ def show(report):
     return 0 if report['result'] == 'PASS' else 1
 
 
+def receipt(repo, paths, destination):
+    """Record the source revision and measured PE deliverables after a trusted build."""
+    if destination.resolve().is_relative_to(repo.root):
+        raise ValueError('receipt must stay outside the repository')
+
+    def source():
+        if repo._run('status', '--porcelain', '--untracked-files=no', '--ignore-submodules=none'):
+            raise ValueError('build must use a clean source revision')
+        return repo.resolve('HEAD^{commit}')
+
+    commit = source()
+    values = sorted({sha256(plain(path)).hexdigest() for path in paths})
+    if not values or len(values) > 1024 or source() != commit:
+        raise ValueError('incomplete build evidence')
+    data = json.dumps({'commit': commit, 'sha256': values}, sort_keys=True).encode()
+    with destination.open('xb') as stream:
+        stream.write(data)
+    return {'result': 'PASS', 'counts': {'recorded': len(values)}}
+
+
 def parser():
     p = argparse.ArgumentParser(description=__doc__)
     p.add_argument('--root', type=Path, default=Path.cwd())
@@ -125,6 +161,10 @@ def parser():
     push_cli = modes.add_parser('push')
     push_cli.add_argument('--tip', required=True)
     push_cli.add_argument('--base')
+    modes.add_parser('baseline').add_argument('--repo', required=True)
+    build = modes.add_parser('receipt')
+    build.add_argument('--output', type=Path, required=True)
+    build.add_argument('paths', type=Path, nargs='+')
     rel = modes.add_parser('release')
     rel.add_argument('--tag', required=True)
     rel.add_argument('--title')
@@ -140,6 +180,10 @@ def main():
     args = parser().parse_args()
     repo = Git(args.root)
     mode = args.mode
+    if mode == 'receipt':
+        return show(receipt(repo, args.paths, args.output))
+    if mode == 'baseline':
+        return show(public_history.enroll(repo, args.repo, run, scan_history))
     if mode == 'hook-push':
         if not github(args.url) and not target(repo):
             return 0
@@ -150,16 +194,24 @@ def main():
         return 0
 
     def check(gate):
+        # Only a single exact destination may use workstation evidence.
+        if mode in ('commit', 'hook-commit', 'push', 'hook-push') and b'origin' in repo._run('remote').splitlines():
+            targets = repo._run('remote', 'get-url', '--push', '--all', 'origin').splitlines()
+            if len(targets) == 1 and (mode != 'hook-push' or
+                    (len(updates) == 1 and args.remote == 'origin' and args.url.encode() == targets[0])):
+                gate.origin = targets[0]
         if mode in ('commit', 'hook-commit'):
             commit(repo, gate)
         elif mode == 'hook-message':
             gate.metadata('message', plain(args.message))
         elif mode == 'hook-push':
-            push(repo, gate, updates)
+            push(repo, gate, updates, args.url.encode() if args.remote == 'origin' else b'')
         elif mode == 'push':
             gate.metadata('ref', args.tip.encode())
-            scan_history(repo, gate, repo.resolve(args.tip),
-                         repo.resolve(args.base) if args.base else None)
+            tip = repo.resolve(args.tip)
+            base = repo.resolve(args.base) if args.base else None
+            reviewed = None if base else public_history.reusable(repo, tip, gate.origin)
+            scan_history(repo, gate, tip, base, reviewed=reviewed)
         elif mode == 'public':
             expose(repo, gate)
         elif mode == 'release':

@@ -72,6 +72,22 @@ def _names(path: Chain, seen: set[str]) -> Events:
     seen.add(key)
 
 
+def _numeric_extra(tag: int, body: bytes) -> bool:
+    """A timestamp or size field is only routine when its actual layout agrees."""
+    size = len(body)
+    if tag == 0x5455:  # central records may store just mtime
+        return (size in (1, 5, 9, 13) and body[0] <= 7 and
+                (size == 1 + 4 * body[0].bit_count() or (size == 5 and body[0] & 1)))
+    if tag == 0x000A:  # reserved word + NTFS dates
+        return size == 32 and body.startswith(bytes(4) + b'\x01\0\x18\0')
+    if tag == 0x7875:  # Unix UID and GID, variable length
+        if size < 5 or body[0] != 1 or body[1] not in (1, 2, 4, 8):
+            return False
+        pos = 2 + body[1]
+        return pos < size and body[pos] in (1, 2, 4, 8) and size == pos + 1 + body[pos]
+    return size in {0x0001: (8, 12, 16, 20, 24, 28), 0x5855: (8, 12), 0x7855: (0, 4)}.get(tag, ())
+
+
 def _extra(path: Chain, blob: bytes) -> Events:
     """Expose text-bearing and vendor fields, skipping size/time/UID records."""
     pos = 0
@@ -84,7 +100,9 @@ def _extra(path: Chain, blob: bytes) -> Events:
         body = blob[pos:pos+size]
         pos += size
         if tag in (0x0001, 0x000A, 0x5455, 0x5855, 0x7855, 0x7875):
-            continue
+            if _numeric_extra(tag, body):
+                continue
+            yield path, "issue:ARCHIVE_CORRUPT", b""
         if tag in (0x7075, 0x6375):  # Unicode path/comment, prefixed with version and CRC.
             body = body[5:]
         if body.strip(b"\0"):

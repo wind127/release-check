@@ -98,7 +98,7 @@ def _run_batch(tools, name, options, files, work):
     return sorted(codes)
 
 
-def check_snapshot(tools, snapshot: Path, changed: list[str] | None) -> list[str]:
+def check_snapshot(tools, snapshot: Path, changed: list[str] | None, *, verified=None) -> list[str]:
     """Check only real paths in a caller-provided clean index/ref snapshot."""
     try:
         root = Path(snapshot).resolve(strict=True)
@@ -129,7 +129,21 @@ def check_snapshot(tools, snapshot: Path, changed: list[str] | None) -> list[str
                 cfg = work / "links.toml"
                 cfg.touch()
                 args = ["--offline", "--include-fragments", "--no-progress", "--config", cfg, "--"]
-                result += _run_batch(tools, "lychee", args, docs, work)
+                if verified:
+                    import verified_sites
+                    remaining = []
+                    for page in docs:
+                        name = page.relative_to(root).as_posix()
+                        if name not in verified[3]['pages']:
+                            remaining.append(page)
+                            continue
+                        dst, docroot = verified_sites.materialize(root, work, name, verified)
+                        options = [*args[:-1], "--root-dir", docroot, "--"]
+                        result += _run_batch(tools, "lychee", options, [dst], work)
+                        result.append("note:verified-site")
+                    docs = remaining
+                if docs:
+                    result += _run_batch(tools, "lychee", args, docs, work)
             if workflows:
                 cfg = work / "lint.yml"
                 cfg.write_text("{}\n", encoding="utf-8")

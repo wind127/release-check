@@ -4,6 +4,7 @@ import re
 import struct
 from xml.parsers import expat
 import zlib
+from strict_png import validate_png
 
 
 MEDIA_RULES = {
@@ -250,6 +251,8 @@ def inspect_media(name: str, data: bytes) -> tuple[bool, list[str], list[str]]:
                 elif tag == b"APP1":
                     codes.add("media_partial")
                 add(_text(raw))
+        if kind == "png":
+            validate_png(data)
     except (ValueError, IndexError, struct.error, zlib.error):
         codes.add("media_partial")
     return True, sorted(codes), texts
