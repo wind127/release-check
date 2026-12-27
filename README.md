@@ -24,6 +24,18 @@ python -I -B -X utf8 check.py --demo
 
 Success prints **Demo OK** and a path under `reports/`. The same folder contains `before.zip`, `after.zip`, `report.html` and `report.json`. The demo checks that the only finding points to line 2 of the first configuration. Its exit code is 0 when this expectation holds.
 
+## GitHub preflight for Codex
+
+The optional [GitHub Preflight skill](skills/github-preflight/SKILL.md) checks the Git index, outgoing history, branch names, annotated tag identities, release notes and actual upload files. A blocking finding, tool failure or incomplete scan stops the operation. Run [the publication checklist](skills/github-preflight/references/workflow.md) for GitHub-only surfaces such as PRs, old downloads and Actions logs.
+
+Install from a reviewed checkout with Python 3.10+, a recent Git with configuration-based hooks (tested on 2.56), and a trusted local tool manifest. Supply a JSON array with one object per executable. Each object needs a `file` basename and its verified `sha256`. Put the four binaries (Gitleaks, lychee, actionlint and zizmor) beside that manifest. The example assumes a sibling `tools` directory and a private scratch directory outside this checkout.
+
+~~~shell
+python -I -B -X utf8 skills/github-preflight/scripts/install.py --tools ../tools/verified-tools.json --scratch ../scratch --fetch-rules --git-hooks
+~~~
+
+The installer fetches two pinned rule files from GitHub and verifies their hashes. Offline installs can supply `--guard` and `--guardian` file paths instead of `--fetch-rules`. It installs a user skill and, with `--git-hooks`, adds three user Git hooks without replacing project hooks. Omit that flag for skill-only use. Restart Codex if needed and invoke `$github-preflight`. Use an isolated installation for the optional end-to-end test. GitHub visibility and Release operations require GitHub CLI and the guarded Codex workflow. These local checks do not control clicks in GitHub's web UI.
+
 ## Check your own files
 
 On Windows, double-click **check.cmd** to select one or more files and open the report. This mode requires tkinter. The CLI accepts explicit files, in order, and does not walk directories.

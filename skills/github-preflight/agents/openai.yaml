@@ -1,0 +1,4 @@
+interface:
+  display_name: "GitHub Preflight"
+  short_description: "Check Git history and release files for private data"
+  default_prompt: "Use $github-preflight to inspect the planned GitHub publication and stop if sensitive data is present."

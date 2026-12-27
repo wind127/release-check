@@ -24,6 +24,18 @@ python -I -B -X utf8 check.py --demo
 
 成功时终端显示 **Demo OK** 和 `reports/` 下的报告路径。同一目录包含 `before.zip`、`after.zip`、`report.html` 和 `report.json`。演示会核对唯一命中是否位于第一份配置的第 2 行，符合预期时返回 0。
 
+## Codex 的 GitHub 发布前检查
+
+可选的 [GitHub Preflight Skill](skills/github-preflight/SKILL.md) 检查实际暂存区、待推历史、分支名、附注标签署名、发布说明和待上传文件。敏感命中、工具失败或关键检查不完整时停止操作。PR、旧下载和 Actions 日志等平台内容另按[发布清单](skills/github-preflight/references/workflow.md)复核。
+
+从审阅过的源码安装。需要 Python 3.10+、支持配置式钩子的 Git（已用 2.56 测试）和可信工具清单。清单使用 JSON 数组，每项写入可执行文件名 `file` 和已核实的 `sha256`。将 Gitleaks、lychee、actionlint 和 zizmor 四个可执行文件放在清单旁。示例假定仓库旁有 tools 目录及仅供本机使用的 scratch 临时目录。
+
+~~~shell
+python -I -B -X utf8 skills/github-preflight/scripts/install.py --tools ../tools/verified-tools.json --scratch ../scratch --fetch-rules --git-hooks
+~~~
+
+安装器从 GitHub 下载两个固定版本的规则文件并核验摘要。离线安装可用 `--guard` 和 `--guardian` 指定文件，替代 `--fetch-rules`。默认安装到用户技能目录，加 `--git-hooks` 会额外注册三个用户级 Git 钩子，保留项目原有钩子。只安装 Skill 时省略这个选项。若 Codex 尚未发现新技能，重启后用 `$github-preflight` 调用。可选的端到端测试需使用隔离安装。仓库转公和发布 Release 需使用 GitHub CLI 和受检查的 Codex 流程。本地检查无法控制 GitHub 网页上的手动操作。
+
 ## 检查自己的文件
 
 Windows 双击 **check.cmd** 可多选文件并打开报告，此模式依赖 tkinter。命令行按输入顺序检查明确指定的文件，不遍历目录。
