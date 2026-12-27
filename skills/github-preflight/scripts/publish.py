@@ -11,8 +11,8 @@ import tempfile
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 from git_scope import executable
-from preflight import Git, expose, release, run, safe_main, show
-from scanner import plain, safe_place
+from preflight import Git, expose, release, require_deep, run, safe_main, show
+from core_gate import copy_input, configuration
 
 
 def capture(*command):
@@ -74,16 +74,11 @@ def prepare(repo, args, folder):
     start = baseline(repo, args)
     assets, notes = [], None
     if args.mode == 'release':
-        notes = folder / 'notes' / args.notes.name
-        notes.parent.mkdir()
-        notes.write_bytes(plain(args.notes))
+        notes = copy_input(args.notes, folder / 'notes')
         for source in args.assets or []:
             if '#' in source.name:
                 raise ValueError('ambiguous asset name')
-            copy = safe_place(folder / 'uploads', source.name)
-            with copy.open('xb') as stream:
-                stream.write(plain(source))
-            assets.append(copy)
+            assets.append(copy_input(source, folder / 'uploads'))
 
     def check(gate):
         gate.scope.update(start)
@@ -96,11 +91,11 @@ def prepare(repo, args, folder):
         else:
             release(repo, gate, args.tag, notes, assets, args.title,
                     allow_history=json.loads(start)[2][2] == 'public')
-            if gate.pe_assets or getattr(args, 'build_record', None):
+            if gate.deep and (gate.pe_assets or getattr(args, 'build_record', None)):
                 commit = repo.resolve('refs/tags/' + args.tag + '^{commit}')
                 gate.build_source(commit, getattr(args, 'build_record', None))
 
-    report = run(repo, check)
+    report = run(repo, check, deep=args.deep)
     if report['result'] != 'PASS' or not args.apply:
         return show(report)
     if args.reviewed != report['scope'] or baseline(repo, args) != start:
@@ -121,6 +116,7 @@ def prepare(repo, args, folder):
 
 def main():
     p = argparse.ArgumentParser(description=__doc__)
+    p.add_argument('--deep', action='store_true', help='Opt in to extended release checks')
     p.add_argument('--repo', required=True)
     p.add_argument('--apply', action='store_true')
     p.add_argument('--reviewed', help='scope from a clean dry run, after release checklist review')
@@ -138,8 +134,14 @@ def main():
     args = p.parse_args()
     if args.apply and not args.reviewed:
         raise ValueError('review required')
-    from scanner import configuration
-    configuration()
+    if args.deep:
+        require_deep()
+        from scanner import configuration as deep_config
+        deep_config()
+    else:
+        if getattr(args, 'build_record', None):
+            raise ValueError('build record requires --deep')
+        configuration()
     with tempfile.TemporaryDirectory(prefix='publish-') as directory:
         return prepare(Git(Path.cwd()), args, Path(directory))
 

@@ -16,8 +16,9 @@ from privacy_tools import SOURCES
 from git_scope import executable
 
 EVENTS = {'pre-commit': 'hook-commit', 'commit-msg': 'hook-message', 'pre-push': 'hook-push'}
-MODULES = ('preflight.py', 'publish.py', 'git_scope.py', 'scanner.py', 'privacy_tools.py', 'checks.py',
-           'verified_sites.py', 'evidence.py', 'pe_review.py', 'media_review.py', 'public_history.py',
+CORE = ('preflight.py', 'publish.py', 'git_scope.py', 'core_gate.py', 'checks.py', 'public_history.py')
+MODULES = CORE + ('scanner.py', 'privacy_tools.py',
+           'verified_sites.py', 'evidence.py', 'pe_review.py', 'media_review.py',
            'target_scope.py', 'media_gate.py', 'media_store.py', 'motion_worker.py',
            'mp4_scan.py', 'gif_scan.py')
 ENGINE = ('audit.py', 'archives.py', 'bundle.py', 'media.py', 'rules.py', 'winocr.py', 'ocr.ps1',
@@ -67,7 +68,6 @@ def checked_tools(manifest):
 def install(args):
     dest = args.to.expanduser().resolve()
     scratch = args.scratch.expanduser().resolve()
-    manifest = args.tools.resolve(strict=True)
     if dest.is_relative_to(HERE.parents[1]) or HERE.is_relative_to(dest):
         raise ValueError('installation must be outside the checkout')
     config = dest / 'local.json'
@@ -78,12 +78,30 @@ def install(args):
         prior = json.loads(config.read_text('utf-8-sig'))
         if prior.get('skill') != 'github-preflight':
             raise ValueError('unknown installation')
-    tools = checked_tools(manifest)
-    files = {Path('scripts', name): (HERE / 'scripts' / name).read_bytes() for name in MODULES}
-    files.update({Path('engine', name): (HERE.parents[1] / name).read_bytes() for name in ENGINE})
-    for name in ('agents/openai.yaml', 'references/workflow.md', 'SKILL.md', 'tests/test_visual_evidence.py'):
+    binary = getattr(args, 'gitleaks', None)
+    if binary:
+        if args.fetch_rules or args.guard or args.guardian:
+            raise ValueError('extended rules require --tools')
+        # The operator selects an already verified executable. Pin its exact
+        # bytes for subsequent runs, preserving existing extended tool pins.
+        path = binary.expanduser().resolve(strict=True)
+        if not path.is_file() or not os.access(path, os.X_OK):
+            raise ValueError('expected an executable')
+        tools = dict(prior.get('tools', {}))
+        tools['gitleaks'] = {'path': str(path), 'sha256': sha256(path.read_bytes()).hexdigest()}
+    else:
+        tools = checked_tools(args.tools.resolve(strict=True))
+    modules = CORE if binary else MODULES
+    engine = ('rules.py',) if binary else ENGINE
+    files = {Path('scripts', name): (HERE / 'scripts' / name).read_bytes() for name in modules}
+    files.update({Path('engine', name): (HERE.parents[1] / name).read_bytes() for name in engine})
+    docs = ['agents/openai.yaml', 'references/workflow.md', 'SKILL.md']
+    if not binary:
+        docs.append('tests/test_visual_evidence.py')
+    for name in docs:
         files[Path(name)] = (HERE / name).read_bytes()
-    for key, (repo, revision, path, digest) in SOURCES.items():
+    sources = {} if binary else SOURCES
+    for key, (repo, revision, path, digest) in sources.items():
         target = Path('rulesets', key + '.py')
         local = getattr(args, key)
         if local:
@@ -115,13 +133,16 @@ def install(args):
             raise RuntimeError('install verification failed')
     if args.git_hooks:
         hooks(dest)
-    print('Installed github-preflight. CLI hashes and rule pins verified.')
+    print('Installed github-preflight. Gitleaks pinned.' if binary else
+          'Installed github-preflight with extended checks. CLI hashes and rule pins verified.')
 
 
 if __name__ == '__main__':
     home = Path(os.getenv('CODEX_HOME') or Path.home() / '.codex')
     p = argparse.ArgumentParser(description=__doc__)
-    p.add_argument('--tools', type=Path, required=True)
+    tools = p.add_mutually_exclusive_group(required=True)
+    tools.add_argument('--gitleaks', type=Path, help='Core only. Pin a trusted local Gitleaks executable.')
+    tools.add_argument('--tools', type=Path, help='Full installation. Supply the verified tool manifest.')
     p.add_argument('--scratch', type=Path, required=True)
     p.add_argument('--guardian', type=Path)
     p.add_argument('--guard', type=Path)

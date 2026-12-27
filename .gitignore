@@ -22,3 +22,12 @@ __pycache__/
 .codex/
 .DS_Store
 Thumbs.db
+
+# Local GitHub Preflight installation, review decisions and evidence
+/skills/github-preflight/*.json
+/skills/github-preflight/.preflight-*
+/skills/github-preflight/motion-evidence/
+/skills/github-preflight/rulesets/
+/skills/github-preflight/engine/
+/skills/github-preflight/references/local-verification.md
+/skills/github-preflight/**/*.part

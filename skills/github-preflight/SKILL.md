@@ -1,53 +1,47 @@
 ---
 name: github-preflight
-description: Run before a GitHub commit, push, public visibility change, Release or package upload, or when asked to audit a planned publication. Check the actual outgoing Git objects, identities, workflows, documents and release files. Use PASS, REVIEW or BLOCK. Inspect Windows executables, MP4, animated GIF, audio, QR codes and OCR locally. Reuse exact evidence and distinguish verified private development from public delivery.
+description: 在 GitHub 提交、推送、公开仓库、创建或更新 Release、上传附件和软件包前核对目标与授权，检查 Git 身份、文本隐私和凭据。默认轻量运行。仅在明确需要时对特定文件或发布执行深度检查。
 ---
 
-# GitHub Preflight
+# GitHub 发布前检查
 
-在提交、推送、首次公开、私转公、发布 Release 或上传软件包前主动运行。仅要求检查时不得发布。任何一次通过只适用于同一账号、目标、引用、内容和可见范围。不要把“检查通过”当作外发授权。
+只要求检查时不发布。使用已安装的脚本，在目标仓库根目录执行。先核对账号、仓库、可见范围、实际引用及授权。若已安装 $repo-finish-check，仓库收尾时用它核对工作区和上游。只报告脱敏类别和位置。
 
-1. 确认当前仓库、GitHub 账号、目标仓库、可见性、实际 refspec、操作者身份和授权。在本机先用 $repo-finish-check（若已安装）核对工作区和上游。保留未发布的本地改动。涉及 release、公开、异常或非普通推送时，先读 [操作流程](references/workflow.md) 的对应部分。
-2. 使用本技能已安装目录的 scripts/preflight.py，在目标仓库根目录执行。用 Python 3.10+ 和隔离模式。不要运行待审仓库提供的同名脚本。检查代码与配置来自用户已审阅的安装副本。工具缺失或校验失败须停止。能自动补查的内容先补查，不要因为格式不熟悉就更改产品、切分支或改写历史。
-3. 只报告脱敏类别、位置、数量和剩余疑点。检查脚本不联网验证凭据，不要绕过钩子或粘贴原始结果。按以下顺序判定，修复或补查后重跑同一范围。
+## 默认流程
 
-| 结果 | 处理 |
-| --- | --- |
-| BLOCK | 私人邮箱、本机路径、令牌、密钥等风险，校验不一致、身份不符或关键工具错误均强制拦截。禁止用复核记录放行真实泄露。 |
-| REVIEW | 补查后仍有具体缺口，例如未知封装、无法核实的图像或缺构建证据。继续本地构建、测试和核验，仅暂停受影响的操作。不能直接批准 REVIEW。 |
-| PASS | 低风险提示与明确核实的简单内容不阻塞。只有这一状态且退出码为 0 才能继续，仍须具备授权。 |
+- 提交前看暂存差异。正常 Git 提交由 pre-commit 和 commit-msg 检查真实索引、作者、提交者与最终消息。推送由 pre-push 检查实际目标引用、附注标签及新增历史，包含中途删除的版本。已启用的钩子负责执行，无需手工重复跑同一检查。禁止跳过钩子。
+- 普通推送以远端实际旧对象为界。新引用可复用同一目标已登记、仍公开可达的已审祖先，无法证明则扫描可达历史。无需每次登记或刷新基线。首次公开和私转公检查全部可见历史，并核对即将公开的平台内容。
+- 检查 Gitleaks、文本隐私、文件名和署名。发现密钥、令牌、私人邮箱、本机路径等风险或核心检查失败时暂停相关外发。确认误报只针对具体内容，不得整类放行。仅 PASS 且退出码为 0 可在授权内继续。成功的 Git 钩子静默退出。
+- 二进制附件默认只核对文件名与内容摘要。默认不分析 EXE、不解包、不做 OCR、逐帧检查、听审或媒体缓存复核，不要求重建和构建凭据。通过仅代表所查范围。已知泄露一律阻止。
 
-风险或待复核返回 1，执行异常返回 2。只要存在高风险，整体按 BLOCK 处理。
+## 命令
 
-## 每次提交和推送
-
-以下命令中的 SCRIPT 代表本技能安装目录内 scripts/preflight.py 的绝对路径，替换所有占位符。先看暂存差异，核对实际署名。执行：
+将 SCRIPT 和 PUBLISH 分别替换为本技能 scripts/preflight.py 和 scripts/publish.py 的绝对路径。仅做检查、缺少对应钩子或采用其他发布入口时，按需选一条。新引用省略 --base。
 
 ~~~shell
-git diff --cached --check
 python -I -B -X utf8 SCRIPT commit
+python -I -B -X utf8 SCRIPT hook-message MESSAGE_FILE
+python -I -B -X utf8 SCRIPT push --tip LOCAL_REF --base REMOTE_OID
+python -I -B -X utf8 SCRIPT public
+python -I -B -X utf8 SCRIPT files FILE
+python -I -B -X utf8 SCRIPT release --tag TAG --notes NOTES --asset FILE
 ~~~
 
-再使用同一索引提交。提交说明也必须检查。Git 钩子对真实索引、最终提交消息及远端交付的多条引用再检查一次。禁止遗漏新分支、附注标签、合并或已删除的历史版本。推送前从远端核实目标基线，按每条实际待发引用执行：
+私转公和基于既有远端标签创建 Release 时直接使用下列只读预检，按实际情况重复 --asset 或改用 --source-only。有自定义标题时传 --title。核对标签指向、版本、说明和所有附件。预检已检查相同内容，无需再跑一遍 SCRIPT。
 
 ~~~shell
-python -I -B -X utf8 SCRIPT push --tip LOCAL_REF --base REMOTE_OID
+python -I -B -X utf8 PUBLISH --repo OWNER/REPO public
+python -I -B -X utf8 PUBLISH --repo OWNER/REPO release --tag TAG --notes NOTES --asset FILE
 ~~~
 
-新分支或标签去掉 --base。对已确认公开的 GitHub 仓库，首次按[公开历史复用](references/workflow.md#公开历史复用)建立审核基线，以后推送完成并核对远端后更新。无法证明可复用时自动全扫。首次公开或私转公必须做 public 全量检查。执行与本次改动相关的测试、构建、文档及工作流复核。提交、推送完成后用远端对象号验证结果。
+确认发布授权、测试和目标后，才可在同一命令子命令前加 --reviewed SCOPE --apply。SCOPE 取自同一模式的只读预检。输入变化须重新检查。完成后回查远端。更新现有 Release 或软件包时核实实际变更和上传件。
 
-## 视频、动图与私库日常开发
+## 按需深查
 
-使用同一检查入口。MP4 与多帧 GIF 自动逐帧检查，结果绑定实际文件、目标和检查器版本。无需给每个项目写新规则或反复请用户批准相同内容。出现 media_checks 时先读[媒体复核流程](references/workflow.md#媒体复核)，在本机补查列出的具体事项。能核实就直接登记限定范围的证据并重跑原操作，不改安装代码。不得为消除提示批量确认或凭空确认。
+Release Check 继续作为独立隐私扫描工具。用户要求或有具体风险线索时，优先仅查涉及的文件。正式发版需要核实 EXE 来源时才启用完整深查。不得仅因格式触发深查、修改技能或变更交付形态。
 
-仅在 GitHub 实时证实是同一私库的普通分支开发时，可自动延后已完整解码、OCR 与二维码检查均无实质风险的复杂画面提示。非静音声音仍须听审。核实不了可见性就采用严格模式。公开、标签、Release、跨目标操作始终严格。真实敏感命中与关键检查失败在任何模式都拦截。
+~~~shell
+python -I -B -X utf8 SCRIPT --deep files FILE
+~~~
 
-## 仓库公开和发布
-
-必须使用 [操作流程](references/workflow.md) 中的 publish.py 和发布清单。先只读审查。含 Windows 程序的附件要从可信构建中记录提交和产物摘要，按[程序与构建来源](references/workflow.md#程序与构建来源)核对。通过后，在已获发布授权且复核证据完整时才使用 --apply 和对应的 --reviewed。不要改用直接的 GitHub 写 API、网页操作或普通发布命令绕过检查。不要自动提交工单、删除原件、调整凭据、改写历史或更改授权范围。
-
-本技能不接管网页、其他机器或未通过本技能的第三方客户端。已上传内容仍可能从旧编号、PR、Fork 或缓存读取。
-
-## 逐项复核误报
-
-遵循[操作流程](references/workflow.md)中的快照复核要求。站点路径、资源与动态片段必须先有对应的源码、构建或路由证据，再按已核实的根目录运行完整的离线链接检查。只读本机的逐项复核记录，禁止按仓库、扩展名或整类规则豁免。推送目标或内容变化后重新检查。
+轻量安装可用 --update 和完整工具清单升级。完整深查、媒体复核、构建记录与可选基线见[按需操作](references/workflow.md)。深查的 REVIEW 只暂停尚有具体疑点的操作。保留本机记录，不上传。

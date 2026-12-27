@@ -1,25 +1,26 @@
-# 操作流程
+# 按需操作
+
+默认流程见 [SKILL.md](../SKILL.md)。基线可在轻量安装中单独使用。其余深查流程需要完整安装。若出现 DeepInstallRequired，请用原安装目录、--update、--tools 和规则文件升级。下文程序、媒体、构建凭据和其他扩展要求只适用于所选深查范围。深度预检与正式执行都要在子命令之前保留 --deep。
+
+SCRIPT 和 PUBLISH 分别代表已安装的 scripts/preflight.py 与 scripts/publish.py。只检查单个 EXE、压缩包或演示素材时使用 SCRIPT --deep files FILE。不要为一次素材检查触发整仓深查。
 
 ## 公开历史复用
 
-只对确认已经公开的 GitHub 仓库运行。首次在发布准备阶段建立本机基线，推送完成并核实公开默认分支后再运行同一命令更新。需要本地已有该分支的完整对象。将 SCRIPT 换为安装目录中 scripts/preflight.py 的绝对路径。
+仅在需要减少新分支或标签的历史重复检查时，对已确认公开的仓库登记。使用本地已有的完整默认分支对象。深查需要独立基线时在 baseline 前加 --deep。两种模式的记录相互隔离。
 
 ~~~shell
 python -I -B -X utf8 SCRIPT baseline --repo OWNER/REPO
 ~~~
 
-- 首次检查公开默认分支全部历史和快照。只有通过且匿名读取的远端 HEAD、目标、规则及证据未变才写入安装目录 public-baselines.json。仓库内文件不能作为基线。
-- 已登记目标的新分支、新标签和 Release 会自动匿名读取 GitHub 公开 Git 引用。只发送仓库地址，不发本地对象号或结果。仅复用同一目标、同一默认分支、仍可公开访问并且是待发提交祖先的已审提交。查看 public-history-reused 计数。正常增量推送仍按远端实际旧对象检查。
-- 复用时仍查新增历史、所有附注标签及当前交付快照。Release 每次查实际说明和全部附件。网络异常、规则或证据变化、无法验证祖先等情况退回全扫。浅仓、异常历史和缺对象须先补齐。首次公开绝不使用缓存。
-- 登记失败不影响正常全量检查。不可为了通过而自行填入旧提交号、改写历史或另建无关分支。
+仅已登记且目标相同的新引用会匿名查询 GitHub 公开引用。要求默认分支、规则和已审祖先仍匹配。失败则回退至完整可达历史。已有分支按实际旧对象增量检查。首次公开和私转公都不复用基线。
 
 ## 首次公开和私转公
 
-按 [Trail of Bits 开源清单](https://github.com/trailofbits/skills/blob/main/plugins/open-sourcing/skills/open-sourcing/SKILL.md) 复核许可、依赖、署名、素材来源、版本、发布说明、测试和维护边界。先检查本地提交和文件，再发往获准的目标。禁止为检查而擅自上传。已有私库的本地检查和远程只读预检分开执行。
+按 [Trail of Bits 开源清单](https://github.com/trailofbits/skills/blob/main/plugins/open-sourcing/skills/open-sourcing/SKILL.md) 复核许可、依赖、署名、素材来源、版本、发布说明、测试和维护边界。先检查本地提交和文件，再发往获准的目标。禁止为检查而擅自上传。私转公直接用 PUBLISH 只读预检，无需再运行本地 public。
 
 ~~~shell
-python -I -B -X utf8 SCRIPT public
-python -I -B -X utf8 PUBLISH --repo OWNER/REPO public
+python -I -B -X utf8 SCRIPT --deep public
+python -I -B -X utf8 PUBLISH --deep --repo OWNER/REPO public
 ~~~
 
 SCRIPT 和 PUBLISH 分别代表已安装的 scripts/preflight.py 与 scripts/publish.py。后者需要 GitHub CLI 已登录且有对应权限。只支持 github.com，origin 和目标必须匹配。全量扫描分支、标签、远程跟踪和已取回的 PR 引用。浅仓或缺对象时停止。在隔离审计副本中取齐服务端将公开的分支、标签和 PR 引用，核对默认分支、仓库简介、主页及 Topics。不要用获取远程引用的操作覆盖未推送工作。
@@ -31,16 +32,16 @@ SCRIPT 和 PUBLISH 分别代表已安装的 scripts/preflight.py 与 scripts/pub
 选定现有本地标签，核对远端同名对象、指向、版本、签名和实际构建来源。检查产物、解包内容、OCR、压缩包、文档属性、隐藏文件、嵌入资源、二进制、校验清单和许可证。视频、图片的非文字内容及二维码需单独复核。不要把自动生成的发布说明当作已审阅文本。
 
 ~~~shell
-python -I -B -X utf8 SCRIPT files FILE1 FILE2
-python -I -B -X utf8 SCRIPT release --tag TAG --notes NOTES_FILE --asset FILE1 --asset FILE2
-python -I -B -X utf8 PUBLISH --repo OWNER/REPO release --tag TAG --notes NOTES_FILE --asset FILE1 --asset FILE2
+python -I -B -X utf8 SCRIPT --deep files FILE1 FILE2
+python -I -B -X utf8 SCRIPT --deep release --tag TAG --notes NOTES_FILE --asset FILE1 --asset FILE2
+python -I -B -X utf8 PUBLISH --deep --repo OWNER/REPO release --tag TAG --notes NOTES_FILE --asset FILE1 --asset FILE2
 ~~~
 
 每件手动上传的附件都列入 --asset。没有附件时才使用 --source-only。自定义标题使用 --title。发布前读取并检查每个实际文件，禁止通配符误传。软件包上传、替换附件或更新已有发布时，复核全部变更和实际待上传文件，用 files、release 模式检查并在外发前重算摘要。发布工具仅实现已有标签的新 Release 和已有私库转公，其他操作须另按实际目标执行等效审查。
 
 ## 媒体复核
 
-在已安装技能的目录使用 scripts/preflight.py。常规 commit、push、public、release 和 files 模式已经接入，不必每次另行调用。首次遇到素材时，自动启动本机隔离进程，逐帧解码并检查可见文字、二维码、容器元数据、字幕与音轨。重复画面按精确像素摘要去重，纯色画面校验像素后直接通过。GIF 会合成局部帧、透明背景与不同的帧处置方式。不要执行附件、打开二维码链接或把画面和音轨发送给外部服务。
+在已安装技能的目录使用 scripts/preflight.py。仅 --deep 和显式 media-review 进入媒体检查。深查首次遇到素材时，启动本机隔离进程，逐帧解码并检查可见文字、二维码、容器元数据、字幕与音轨。重复画面按精确像素摘要去重，纯色画面校验像素后直接通过。GIF 会合成局部帧、透明背景与不同的帧处置方式。不要执行附件、打开二维码链接或把画面和音轨发送给外部服务。
 
 - 当前使用 Python 3.10+ 的 PyAV、NumPy、Pillow、OpenCV 与 Windows OCR。MP4 检查器接受受支持的本地 MP4、M4V 与 MOV，限制 128 MiB、300 秒、12000 帧和 40 亿总像素。多帧 GIF 限制 64 MiB、1800 帧和 6 亿画布像素。另有尺寸、解码时间及展开上限。缺依赖、超限、损坏、未覆盖轨道、无法完整读取的字幕或二维码，均不能凭已有记录放行。不得将工具故障报成已确认隐私泄露。
 - 只有 motion-audio 和 motion-visual 提供人工复核入口。前者要求完整听审非静音音轨，核实没有私下对话、个人身份或其他未授权录音。后者提示复杂画面 OCR 无文字，查看全部相关画面，包括通知、账号、背景、人脸和短暂出现的文字。没有完成相应检查时保留 REVIEW。成功识别文字也不能证明没有其他视觉隐私。
@@ -61,7 +62,7 @@ python -I -B -X utf8 SCRIPT media-review FILE --audience public --reviewed ID --
 
 ~~~shell
 python -I -B -X utf8 SCRIPT receipt --output PRIVATE_RECORD PORTABLE_ZIP APP_EXE
-python -I -B -X utf8 PUBLISH --repo OWNER/REPO release --tag TAG --notes NOTES_FILE --asset PORTABLE_ZIP --asset APP_EXE --build-record PRIVATE_RECORD
+python -I -B -X utf8 PUBLISH --deep --repo OWNER/REPO release --tag TAG --notes NOTES_FILE --asset PORTABLE_ZIP --asset APP_EXE --build-record PRIVATE_RECORD
 ~~~
 
 PRIVATE_RECORD 必须是仓库外的新文件。receipt 记录干净工作树的 HEAD 和 SHA-256，传入所有含 PE 的实际上传件，ZIP 内有程序时传外层 ZIP。按实际文件删减参数。记录只留本机，不能当作附件。发布器把记录与标签所指的提交和实际待发副本逐项比对，记录不符会阻断。具有独立逐成员构建证明的包仍按原有专用核验处理。

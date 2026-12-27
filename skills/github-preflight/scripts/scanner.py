@@ -89,6 +89,8 @@ REVIEW_CODES = frozenset({
 
 
 class Gate:
+    deep = True
+
     def __init__(self, tools, reviewed, scratch):
         self.tools = tools
         self.privacy = PrivacyRules(tools)

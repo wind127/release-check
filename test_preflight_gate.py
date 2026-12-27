@@ -47,6 +47,37 @@ class GateTests(unittest.TestCase):
         self.assertEqual(gate.counts['ref'], 3)
         self.assertEqual(set(used), {'a' * 40, 'b' * 40})
 
+    def test_default_checks_binary_scope_without_loading_deep_tools(self):
+        def check(gate):
+            gate.file('clip.gif', b'GIF89a\0')
+            gate.file('clip.mp4', bytes(4) + b'ftypisom')
+            preflight.artifact(gate, asset)
+
+        asset = self.root / 'app.exe'
+        with patch('preflight.configuration', return_value=({}, set())), \
+                patch.dict(sys.modules, scanner=None, media_gate=None, media_store=None, pe_review=None):
+            asset.write_bytes(b'MZ' + bytes(8))
+            report = preflight.run(self.repo, check)
+            self.assertEqual(report['result'], 'PASS')
+            self.assertEqual(report['notes']['binary-content-not-inspected'], 3)
+            asset.write_bytes(b'MZ' + bytes(9))
+            self.assertNotEqual(report['scope'], preflight.run(self.repo, check)['scope'])
+
+    def test_core_checks_text_regardless_of_suffix_and_rejects_unsafe_identity(self):
+        address = 'sample' + chr(64) + 'unit-fixture.zz'
+        identity = ('tagger Demo <' + address + '> 10 +0000\n').encode()
+        inputs = [(address.encode(codec), 'email') for codec in ('utf8', 'utf-16-le', 'utf-16-be')]
+        inputs.extend([(address.encode() + b'\0', 'email'),
+                       (b'gh' + b'p_' + b'Z' * 36, 'service_token')])
+        with patch('preflight.configuration', return_value=({}, set())):
+            for raw, expected in inputs:
+                report = preflight.run(self.repo, lambda g: g.file('demo.mp4', raw))
+                self.assertEqual(report['result'], 'BLOCK')
+                self.assertIn(expected, [i['code'] for i in report['issues']])
+                self.assertNotIn(address, json.dumps(report))
+            report = preflight.run(self.repo, lambda g: g.metadata('tag', identity))
+            self.assertIn('identity-tagger', [i['code'] for i in report['issues']])
+
     def test_checksum_siblings_and_pointer(self):
         for valid in (True, False):
             gate = self.gate()
@@ -73,7 +104,7 @@ class GateTests(unittest.TestCase):
         self.assertEqual(later.finish()['result'], 'BLOCK')
 
     def test_apply_needs_exact_passing_input(self):
-        args = SimpleNamespace(repo='example/demo', mode='public', apply=True, reviewed='a')
+        args = SimpleNamespace(repo='example/demo', mode='public', apply=True, reviewed='a', deep=False)
         for status, token, expected in [('BLOCK', 'a', 0), ('PASS', 'b', 0), ('PASS', 'a', 1)]:
             with patch.object(publish, 'baseline', return_value=b'{}'), \
                     patch.object(publish, 'run', return_value={'result': status, 'scope': token}), \

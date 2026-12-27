@@ -1,5 +1,6 @@
 """Integration smoke test using a disposable local server and a separate Git config."""
 import io
+import json
 import os
 from pathlib import Path
 import subprocess
@@ -77,8 +78,14 @@ class Workflow(unittest.TestCase):
             z.writestr('data.txt', self.path)
         with zipfile.ZipFile(self.root / 'demo.zip', 'w') as z:
             z.writestr('build.zip', nested.getvalue())
-        self.check('release', '--tag', 'v1', '--notes', 'file.txt', '--asset', 'demo.zip', fail=True)
-        print('nested archive blocked', flush=True)
+        release = ('release', '--tag', 'v1', '--notes', 'file.txt', '--asset', 'demo.zip')
+        report = json.loads(self.check(*release))
+        self.assertEqual(report['mode'], 'core')
+        self.assertEqual(report['notes']['binary-content-not-inspected'], 1)
+        deep = self.check('--deep', *release, fail=True)
+        if (self.home / 'trial/engine/audit.py').is_file():
+            self.assertIn('local_path', [issue['code'] for issue in json.loads(deep)['issues']])
+        print('nested archive requires explicit deep inspection', flush=True)
 
 
 if __name__ == '__main__':

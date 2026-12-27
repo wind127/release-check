@@ -26,19 +26,25 @@ python -I -B -X utf8 check.py --demo
 
 ## Codex 的 GitHub 发布前检查
 
-可选的 [GitHub Preflight Skill](skills/github-preflight/SKILL.md) 检查实际暂存区、待推历史、分支名、附注标签署名、发布说明和待上传文件。敏感命中、工具失败或关键检查不完整时停止操作。PR、旧下载和 Actions 日志等平台内容另按[发布清单](skills/github-preflight/references/workflow.md)复核。
+可选的 [GitHub Preflight Skill](skills/github-preflight/SKILL.md) 检查暂存内容、提交说明、Git 署名、待推历史、分支名和附注标签。Gitleaks 或文本规则发现凭据、私人邮箱、本机路径等敏感信息，或核心检查失败时，返回 **BLOCK** 并拦截操作。公开仓库可[登记已审核基线](skills/github-preflight/references/workflow.md#公开历史复用)，避免重复检查已审核的祖先提交。
 
-检查结果分为 **PASS 通过、REVIEW 待复核、BLOCK 拦截**。简单几何图形和已核实的纯色图片可自动通过，证据不足仅暂停相关操作，隐私、凭据或校验错误强制拦截。已有公开仓库可[登记已审核基线](skills/github-preflight/references/workflow.md#公开历史复用)，后续仍检查新增历史、标签和实际交付内容。Windows 程序采用静态检查，发布时[核对构建来源和附件摘要](skills/github-preflight/references/workflow.md#程序与构建来源)。
+发布 Release 时默认检查标签、标题、说明和文本附件。**二进制附件默认只核对文件名与内容摘要。** 默认流程不解包、不分析 EXE、不解码媒体，也不要求重新构建。独立的 Release Check 仍可照常检查压缩包。
 
-MP4 和多帧 GIF 会在本机逐帧检查文字、二维码、字幕和元数据，非静音音轨需听审。[媒体复核](skills/github-preflight/references/workflow.md#媒体复核)可复用相同文件的核验结果。仅已确认的私库普通开发分支可以延后复杂画面提示，真实泄露始终拦截。媒体检查使用 PyAV、Pillow、NumPy、OpenCV 与 Windows OCR，素材不会上传到外部服务分析。
+**轻量安装。** 从审阅过的源码安装，需 Python 3.10+、Git 和已核验的 Gitleaks 可执行文件。按实际位置调整下方路径，Windows 使用 `gitleaks.exe`。安装器会在本机固定该文件的摘要。临时目录应放在仓库外，仅供本机使用。
 
-从审阅过的源码安装。需要 Python 3.10+、支持配置式钩子的 Git（已用 2.56 测试）和可信工具清单。清单使用 JSON 数组，每项写入可执行文件名 `file` 和已核实的 `sha256`。将 Gitleaks、lychee、actionlint 和 zizmor 四个可执行文件放在清单旁。示例假定仓库旁有 tools 目录及仅供本机使用的 scratch 临时目录。
+~~~shell
+python -I -B -X utf8 skills/github-preflight/scripts/install.py --gitleaks ../tools/gitleaks --scratch ../scratch --git-hooks
+~~~
+
+`--git-hooks` 会注册三个用户级 Git 钩子，保留项目原有钩子，需支持配置式钩子的 Git（已用 2.56 测试）。只安装 Skill 时省略该选项。若 Codex 尚未发现新技能，重启后用 `$github-preflight` 调用。[发布流程](skills/github-preflight/references/workflow.md)通过 GitHub CLI 修改仓库可见性或创建 Release。本地钩子无法控制 GitHub 网页上的操作。
+
+**按需深查。** 完整安装需要一份可信的 JSON 清单，将 Gitleaks、lychee、actionlint 和 zizmor 四个可执行文件放在清单旁。清单使用数组，每项写入可执行文件名 `file` 和已核实的 `sha256`。升级已有安装时加 `--update`。
 
 ~~~shell
 python -I -B -X utf8 skills/github-preflight/scripts/install.py --tools ../tools/verified-tools.json --scratch ../scratch --fetch-rules --git-hooks
 ~~~
 
-安装器从 GitHub 下载两个固定版本的规则文件并核验摘要。离线安装可用 `--guard` 和 `--guardian` 指定文件，替代 `--fetch-rules`。默认安装到用户技能目录，加 `--git-hooks` 会额外注册三个用户级 Git 钩子，保留项目原有钩子。只安装 Skill 时省略这个选项。若 Codex 尚未发现新技能，重启后用 `$github-preflight` 调用。可选的端到端测试需使用隔离安装。仓库转公和发布 Release 需使用 GitHub CLI 和受检查的 Codex 流程。本地检查无法控制 GitHub 网页上的手动操作。
+安装器从 GitHub 下载两个固定版本的规则文件并核验摘要。离线安装可用 `--guard` 和 `--guardian` 指定文件，替代 `--fetch-rules`。深查指定文件时，在子命令前加 `--deep`，例如 `preflight.py --deep files build.zip`。深查支持 [EXE 静态分析与构建来源核验](skills/github-preflight/references/workflow.md#程序与构建来源)和[本机 MP4 与多帧 GIF 复核](skills/github-preflight/references/workflow.md#媒体复核)。媒体检查使用 PyAV、Pillow、NumPy、OpenCV 与 Windows OCR。**REVIEW** 仅暂停待复核的操作。只有 **PASS** 且退出码为 0 才可在授权范围内继续。
 
 ## 检查自己的文件
 

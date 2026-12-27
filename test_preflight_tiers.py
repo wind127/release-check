@@ -116,7 +116,7 @@ class TierTests(unittest.TestCase):
 
     def test_review_never_publishes(self):
         from types import SimpleNamespace
-        args = SimpleNamespace(repo='example/demo', mode='public', apply=True, reviewed='same')
+        args = SimpleNamespace(repo='example/demo', mode='public', apply=True, reviewed='same', deep=True)
         report = {'result': 'REVIEW', 'scope': 'same'}
         with patch.object(publish, 'baseline', return_value=b'{}'), \
                 patch.object(publish, 'run', return_value=report), \

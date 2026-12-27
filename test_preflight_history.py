@@ -1,4 +1,5 @@
 """Public history reuse with real Git graphs, no real GitHub API or credentials."""
+from functools import partial
 import json
 from pathlib import Path
 import sys
@@ -47,7 +48,9 @@ class PublicHistoryTests(unittest.TestCase):
         work = tempfile.TemporaryDirectory()
         self.addCleanup(work.cleanup)
         self.install = Path(work.name).resolve()
-        for name in ('engine/audit.py', 'scripts/preflight.py', 'rulesets/guard.py', 'local.json'):
+        for name in ('engine/audit.py', 'engine/rules.py', 'scripts/preflight.py', 'scripts/core_gate.py',
+                     'scripts/git_scope.py', 'scripts/public_history.py', 'scripts/checks.py',
+                     'rulesets/guard.py', 'local.json'):
             path = self.install / name
             path.parent.mkdir(exist_ok=True)
             path.write_text('{}', encoding='utf8')
@@ -55,6 +58,7 @@ class PublicHistoryTests(unittest.TestCase):
         root.start()
         self.addCleanup(root.stop)
         self.stub('preflight.configuration', ({}, set()))
+        self.stub('scanner.configuration', ({}, set()))
         self.stub('scanner.PrivacyRules', None).return_value.check.return_value = []
         self.leaks = self.stub('checks.run_gitleaks', [])
         self.stub('checks.check_snapshot', [])
@@ -63,12 +67,24 @@ class PublicHistoryTests(unittest.TestCase):
         self.notes.write_bytes(b'Normal notes')
         self.cache = self.install / history.STORE
 
-    def enroll(self):
-        return history.enroll(self.repo, 'example/demo', preflight.run, preflight.scan_history)
+    def enroll(self, *, core=False):
+        return history.enroll(self.repo, 'example/demo', partial(preflight.run, deep=not core),
+                              preflight.scan_history, core=core)
 
-    def release(self, assets=(), allow=True):
+    def release(self, assets=(), allow=True, *, deep=True):
         return preflight.run(self.repo, lambda gate: preflight.release(
-            self.repo, gate, 'v1', self.notes, assets, None, allow_history=allow))
+            self.repo, gate, 'v1', self.notes, assets, None, allow_history=allow), deep=deep)
+
+    def test_core_and_deep_baselines_are_separate(self):
+        self.assertEqual(self.enroll(core=True)['result'], 'PASS')
+        self.assertIsNone(history.reusable(self.repo, self.head))
+        self.assertEqual(self.enroll()['counts']['commit'], 1)
+        self.assertEqual(history.reusable(self.repo, self.head), self.head)
+        (self.install / 'visual-reviews.json').write_text('{}')
+        self.assertIsNone(history.reusable(self.repo, self.head))
+        self.assertEqual(history.reusable(self.repo, self.head, core=True), self.head)
+        (self.install / 'engine/rules.py').write_text('changed')
+        self.assertIsNone(history.reusable(self.repo, self.head, core=True))
 
     def test_build_capture(self):
         from hashlib import sha256
@@ -108,21 +124,24 @@ class PublicHistoryTests(unittest.TestCase):
 
     def test_new_commits_and_tags_cannot_hide_leaks(self):
         self.enroll()
+        self.enroll(core=True)
         self.git.commit('extra.txt', ('E' + ':' + '/Workspace/SampleProject/internal').encode())
         tip = self.git.commit('extra.txt', b'cleaned')
         updates = [('HEAD', tip, 'refs/heads/feature', '0' * 40)]
-        result = preflight.run(self.repo, lambda gate: preflight.push(
-            self.repo, gate, updates, self.url.encode()))
-        self.assertEqual(result['counts']['commit'], 2)
-        self.assertEqual(result['result'], 'BLOCK')
+        for deep in (False, True):
+            result = preflight.run(self.repo, lambda gate: preflight.push(
+                self.repo, gate, updates, self.url.encode()), deep=deep)
+            self.assertEqual(result['counts']['commit'], 2)
+            self.assertEqual(result['result'], 'BLOCK')
         self.head_api.return_value = (123, tip)
         self.assertEqual(self.enroll()['result'], 'BLOCK')
         self.assertEqual(history.reusable(self.repo, tip), self.head)
         email = 'local' + chr(64) + 'personal.invalid'
         with patch.dict('os.environ', GIT_COMMITTER_EMAIL=email):
             self.git.git('tag', '-am', 'Demo', 'v1', self.head)
-        result = self.release()
-        self.assertIn('identity-tagger', [x['code'] for x in result['issues']])
+        for deep in (False, True):
+            result = self.release(deep=deep)
+            self.assertIn('identity-tagger', [x['code'] for x in result['issues']])
 
     def test_increment_and_policy_change(self):
         self.enroll()

@@ -94,10 +94,19 @@ def _trusted(path):
     return path
 
 
-def policy(name):
+def policy(name, *, core=False):
     """Include verified tool pins and all local evidence, excluding this cache."""
-    if (ROOT / 'scripts/install.py').exists() or not (ROOT / 'engine/audit.py').is_file():
+    engine = 'engine/rules.py' if core else 'engine/audit.py'
+    if (ROOT / 'scripts/install.py').exists() or not (ROOT / engine).is_file():
         raise ValueError('installed skill required')
+    if core:
+        # The core baseline never depends on media evidence, decoders or PE tooling.
+        h = sha256(b'preflight-core-v1')
+        for filename in ('local.json', 'engine/rules.py', 'scripts/preflight.py',
+                         'scripts/core_gate.py', 'scripts/checks.py', 'scripts/git_scope.py',
+                         'scripts/public_history.py'):
+            h.update(sha256(_trusted(ROOT / filename).read_bytes()).digest())
+        return h.hexdigest()
     files = [ROOT / 'local.json', *ROOT.glob('*-reviews.json')]
     for folder in ('scripts', 'engine', 'rulesets'):
         files.extend(p for p in (ROOT / folder).iterdir() if p.suffix in ('.py', '.ps1'))
@@ -127,8 +136,9 @@ def _read():
     return rows
 
 
-def _key(name):
-    return sha256(('github.com/' + name).encode()).hexdigest()
+def _key(name, core=False):
+    prefix = 'core:github.com/' if core else 'github.com/'
+    return sha256((prefix + name).encode()).hexdigest()
 
 
 def _record(name, branch, head, rules):
@@ -150,7 +160,7 @@ def _base(repo, row, name, branch, head, rules, tip):
     return old
 
 
-def reusable(repo, tip, destination=None):
+def reusable(repo, tip, destination=None, *, core=False):
     """A miss never suppresses a scan. Only enrolled repositories can go online."""
     try:
         rows = _read()
@@ -159,10 +169,10 @@ def reusable(repo, tip, destination=None):
         name, url = _origin(repo)
         if destination is not None and url != destination:
             return None
-        row = rows.get(_key(name))
+        row = rows.get(_key(name, core))
         if not row:
             return None
-        rules = policy(name)
+        rules = policy(name, core=core)
         if not OID.fullmatch(row['head']):
             return None
         branch, head = public_head(name)
@@ -171,16 +181,16 @@ def reusable(repo, tip, destination=None):
         return None
 
 
-def enroll(repo, requested, run, scan):
+def enroll(repo, requested, run, scan, *, core=False):
     """Audit the public default branch once, then advance after clean increments."""
     name, url = _origin(repo)
     if name != requested.lower():
         raise ValueError('wrong target')
-    rules = policy(name)
+    rules = policy(name, core=core)
     branch, head = public_head(name)
     if repo.resolve(head + '^{commit}') != head:
         raise ValueError('obtain complete public history first')
-    row = _read().get(_key(name))
+    row = _read().get(_key(name, core))
     try:
         base = _base(repo, row, name, branch, head, rules, head) if row else None
     except (KeyError, RuntimeError, TypeError, ValueError):
@@ -192,11 +202,11 @@ def enroll(repo, requested, run, scan):
 
     result = run(repo, check)
     if result['result'] == 'PASS':
-        if (_origin(repo) != (name, url) or rules != policy(name)
+        if (_origin(repo) != (name, url) or rules != policy(name, core=core)
                 or public_head(name) != (branch, head)):
             raise ValueError('repeat after changed public scope')
         rows = _read()
-        rows[_key(name)] = _record(name, branch, head, rules)
+        rows[_key(name, core)] = _record(name, branch, head, rules)
         with tempfile.NamedTemporaryFile(dir=ROOT, prefix='.preflight-', delete=False) as f:
             f.write(json.dumps(rows, sort_keys=True).encode())
         os.replace(f.name, ROOT / STORE)

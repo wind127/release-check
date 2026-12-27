@@ -26,19 +26,25 @@ Success prints **Demo OK** and a path under `reports/`. The same folder contains
 
 ## GitHub preflight for Codex
 
-The optional [GitHub Preflight skill](skills/github-preflight/SKILL.md) checks the Git index, outgoing history, branch names, annotated tag identities, release notes and actual upload files. A blocking finding, tool failure or incomplete scan stops the operation. Run [the publication checklist](skills/github-preflight/references/workflow.md) for GitHub-only surfaces such as PRs, old downloads and Actions logs.
+The optional [GitHub Preflight skill](skills/github-preflight/SKILL.md) checks staged changes, commit messages, Git identities, outgoing history, branch names and annotated tags. It returns **BLOCK** if Gitleaks or the text rules flag credentials, private email addresses or local paths, or if a core check fails. Public repositories can [register a verified baseline](skills/github-preflight/references/workflow.md#公开历史复用) to avoid rechecking previously reviewed ancestors.
 
-The gate returns **PASS**, **REVIEW** or **BLOCK**. Basic shapes and verified single-color images can pass automatically. Incomplete evidence pauses the affected operation. Private data, credentials and integrity failures block it. For existing public repositories, [register a verified baseline](skills/github-preflight/references/workflow.md#公开历史复用) to reuse audited ancestors while checking new commits, tags and deliverables. The scanner inspects PE files without running them. [Capture the source revision and artifact hashes](skills/github-preflight/references/workflow.md#程序与构建来源) at build time for a Windows release.
+For a Release, the default check covers the tag, title, notes and text attachments. **Binary attachments are checked by name and digest only.** The default workflow skips unpacking archives, inspecting EXEs, decoding media and requesting rebuilds. Standalone Release Check still scans archives as before.
 
-MP4 and animated GIF checks run locally. The scanner inspects frames, QR codes, text, subtitles and metadata, and flags non-silent audio for listening. [Scoped media review](skills/github-preflight/references/workflow.md#媒体复核) reuses the same verified bytes. Only a verified private development branch may defer a visual complexity warning. Sensitive content remains blocked on all targets. Media checks use PyAV, Pillow, NumPy, OpenCV and Windows OCR. They never upload media for analysis.
+**Core installation.** From a reviewed checkout, use Python 3.10+, Git and a verified Gitleaks executable. Adjust the executable path below (`gitleaks.exe` on Windows). The installer pins its digest locally. Use a private scratch directory outside the checkout.
 
-Install from a reviewed checkout with Python 3.10+, a recent Git with configuration-based hooks (tested on 2.56), and a trusted local tool manifest. Supply a JSON array with one object per executable. Each object needs a `file` basename and its verified `sha256`. Put the four binaries (Gitleaks, lychee, actionlint and zizmor) beside that manifest. The example assumes a sibling `tools` directory and a private scratch directory outside this checkout.
+~~~shell
+python -I -B -X utf8 skills/github-preflight/scripts/install.py --gitleaks ../tools/gitleaks --scratch ../scratch --git-hooks
+~~~
+
+`--git-hooks` adds three user-level Git hooks alongside existing project hooks and requires Git with configuration-based hooks (tested on 2.56). Omit it for skill-only use. Restart Codex if needed and invoke `$github-preflight`. The [publication workflow](skills/github-preflight/references/workflow.md) uses GitHub CLI to change visibility or create a Release. Local hooks cannot control actions in GitHub's web UI.
+
+**Optional deep checks.** For the full installation, place Gitleaks, lychee, actionlint and zizmor beside a trusted JSON manifest. Use an array with each executable's basename in `file` and its verified hash in `sha256`. Add `--update` if upgrading an existing installation.
 
 ~~~shell
 python -I -B -X utf8 skills/github-preflight/scripts/install.py --tools ../tools/verified-tools.json --scratch ../scratch --fetch-rules --git-hooks
 ~~~
 
-The installer fetches two pinned rule files from GitHub and verifies their hashes. Offline installs can supply `--guard` and `--guardian` file paths instead of `--fetch-rules`. It installs a user skill and, with `--git-hooks`, adds three user Git hooks without replacing project hooks. Omit that flag for skill-only use. Restart Codex if needed and invoke `$github-preflight`. Use an isolated installation for the optional end-to-end test. GitHub visibility and Release operations require GitHub CLI and the guarded Codex workflow. These local checks do not control clicks in GitHub's web UI.
+The installer verifies two pinned rule files from GitHub. For offline installation, replace `--fetch-rules` with `--guard` and `--guardian` file paths. To inspect selected files, put `--deep` before the subcommand, as in `preflight.py --deep files build.zip`. Deep checks support [static EXE inspection and build verification](skills/github-preflight/references/workflow.md#程序与构建来源) and [local MP4 and animated GIF review](skills/github-preflight/references/workflow.md#媒体复核). Media checks use PyAV, Pillow, NumPy, OpenCV and Windows OCR. **REVIEW** pauses the affected operation pending further checks. Only **PASS** with exit code 0 allows an authorized action to proceed.
 
 ## Check your own files
 
