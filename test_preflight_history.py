@@ -52,6 +52,7 @@ class PublicHistoryTests(unittest.TestCase):
         for name in ('engine/audit.py', 'engine/rules.py', 'scripts/preflight.py', 'scripts/core_gate.py',
                      'scripts/git_scope.py', 'scripts/public_history.py', 'scripts/checks.py',
                      'scripts/text_review.py', 'scripts/benign_syntax.py',
+                     'scripts/fixture_review.py', 'scripts/script_review.py',
                      'rulesets/guard.py', 'local.json'):
             path = self.install / name
             path.parent.mkdir(exist_ok=True)

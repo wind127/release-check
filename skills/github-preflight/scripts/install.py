@@ -17,7 +17,7 @@ from git_scope import executable
 
 EVENTS = {'pre-commit': 'hook-commit', 'commit-msg': 'hook-message', 'pre-push': 'hook-push'}
 CORE = ('preflight.py', 'publish.py', 'git_scope.py', 'core_gate.py', 'checks.py', 'public_history.py',
-        'benign_syntax.py', 'text_review.py')
+        'benign_syntax.py', 'text_review.py', 'fixture_review.py', 'script_review.py')
 MODULES = CORE + ('scanner.py', 'privacy_tools.py',
            'verified_sites.py', 'evidence.py', 'pe_review.py', 'media_review.py',
            'target_scope.py', 'media_gate.py', 'media_store.py', 'motion_worker.py',
@@ -66,6 +66,25 @@ def checked_tools(manifest):
     return tools
 
 
+def archive_legacy(dest, rows):
+    """Keep old IDs locally for recovery only, outside the active evidence stores."""
+    if not isinstance(rows, list) or not all(
+            isinstance(i, str) and re.fullmatch('[0-9a-f]{64}', i) for i in rows):
+        raise ValueError('invalid legacy review list')
+    if not rows:
+        return
+    data = (json.dumps(rows, indent=2) + '\n').encode()
+    path = dest / ('.preflight-retired-' + sha256(data).hexdigest() + '.json')
+    if not path.exists():
+        with os.fdopen(os.open(path, os.O_CREAT | os.O_EXCL | os.O_WRONLY, 0o600), 'wb') as stream:
+            stream.write(data)
+            stream.flush()
+            os.fsync(stream.fileno())
+    if (path.is_symlink() or path.resolve() != path or not path.is_file()
+            or path.stat().st_size != len(data) or path.read_bytes() != data):
+        raise ValueError('legacy review archive conflict')
+
+
 def install(args):
     dest = args.to.expanduser().resolve()
     scratch = args.scratch.expanduser().resolve()
@@ -73,10 +92,12 @@ def install(args):
         raise ValueError('installation must be outside the checkout')
     config = dest / 'local.json'
     prior = {}
+    original = None
     if dest.exists():
-        if not args.update or not config.is_file():
+        if not args.update or config.is_symlink() or config.resolve() != config or not config.is_file():
             raise ValueError('destination exists, use --update for a prior installation')
-        prior = json.loads(config.read_text('utf-8-sig'))
+        original = config.read_bytes()
+        prior = json.loads(original)
         if prior.get('skill') != 'github-preflight':
             raise ValueError('unknown installation')
     binary = getattr(args, 'gitleaks', None)
@@ -118,13 +139,15 @@ def install(args):
         files[target] = content
         tools[key] = {'path': str(dest / target), 'sha256': digest}
     scratch.mkdir(mode=0o700, parents=True, exist_ok=True)
-    settings = dict(prior, skill='github-preflight', scratch=str(scratch), tools=tools,
-                    reviewed=prior.get('reviewed', []))
+    archive_legacy(dest, prior.pop('reviewed', []))
+    settings = dict(prior, skill='github-preflight', scratch=str(scratch), tools=tools)
     files[Path('local.json')] = (json.dumps(settings, indent=2) + '\n').encode()
     for name, content in files.items():
         path = dest / name
         if path.is_symlink() or not path.resolve().is_relative_to(dest):
             raise ValueError('unsafe installation path')
+        if path == config and (path.read_bytes() if path.exists() else None) != original:
+            raise ValueError('configuration changed during update')
         path.parent.mkdir(parents=True, exist_ok=True)
         temp = path.with_name('.' + path.name + '.part')
         with temp.open('xb') as stream:

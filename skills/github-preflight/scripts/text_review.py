@@ -7,6 +7,8 @@ import re
 import tempfile
 
 STORE = 'text-reviews.json'
+SECONDARY = dict(zip(('guard-path', 'guard-contact', 'guard-secret', 'guardian-secret'),
+                     ('local_path', 'email', 'secret_value', 'credential_url')))
 HEX = re.compile('[0-9a-f]{64}')
 TEST = re.compile(r'(?:^|[/_.-])(?:tests?|spec|smoke|fixtures?)(?:[/_.-]|$)', re.I)
 
@@ -70,6 +72,15 @@ def record(root, name, previous, additions):
 
 def reason(name, lines, index, code, text):
     """Return a review category, never an approval. Check whole lines, including duplicates."""
+    import fixture_review
+    import script_review
+
+    if name.lower().endswith('.py'):
+        return fixture_review.reason(name, lines, index, code, text)
+    candidate = script_review.reason(name, lines, index, code, text)
+    if candidate:
+        return candidate
+    code = SECONDARY.get(code, code)
     if code not in ('email', 'auth_header', 'local_path', 'secret_value', 'private_ip', 'credential_url'):
         return None
     line = lines[index].strip()
@@ -101,7 +112,9 @@ def reason(name, lines, index, code, text):
             return 'synthetic-secret'
     if code in ('private_ip', 'credential_url'):
         ip = r"""['"]http://192\.168\.[01]\.1['"]"""
-        invalid = r"""['"]https://(?:user|demo):(?:secret|pass|password)@(?:localhost|example\.(?:org|net|com))['"]"""
+        example_host = r'(?:localhost|example\.(?:org|net|com))'
+        example_auth = r'(?:user|demo):(?:secret|pass|password)'
+        invalid = rf"""['"]https://{example_auth}@{example_host}['"]"""
         literal = ip if code == 'private_ip' else invalid
         negative = re.fullmatch(r'(?:await )?assert\.rejects\(\w+\(' + literal + r'\), /HTTPS/\);?', line)
         if negative or (re.fullmatch(literal + ',?', line)

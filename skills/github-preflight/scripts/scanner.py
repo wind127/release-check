@@ -40,7 +40,7 @@ def configuration():
     if not scratch.is_absolute() or not scratch.is_dir():
         raise ValueError('scratch')
     tempfile.tempdir = str(scratch)
-    return tools, set(cfg.get('reviewed', []))
+    return tools, set()
 
 
 def plain(path):
@@ -94,7 +94,8 @@ class Gate:
     def __init__(self, tools, reviewed, scratch):
         self.tools = tools
         self.privacy = PrivacyRules(tools)
-        self.reviewed = reviewed
+        self.reviewer = None
+        self.body_hits = {}
         self.scratch = Path(scratch)
         self.expanded = self.scratch / 'members'
         self.expanded.mkdir()
@@ -121,15 +122,52 @@ class Gate:
         self.review_context = None
         self.snapshot_count = 0
 
+    def bind_reviews(self, root, slug, confirmations=()):
+        from core_gate import CoreGate
+        from text_review import digest
+        self.reviewer = CoreGate(self.tools, (), self.scratch)
+        self.reviewer.bind(root, slug, confirmations)
+        self.reviewer.guard_policy = digest(self.reviewer.policy,
+            fingerprint(Path(__file__)), fingerprint(Path(__file__).with_name('privacy_tools.py')),
+            *(fingerprint(self.tools[k]) for k in ('guard', 'guardian') if k in self.tools))
+        self.scope.update(self.reviewer.scope.digest())
+
+    def source(self, key, name, text):
+        """Check plain repository files only. Never consume metadata or container findings."""
+        leaf = PurePosixPath(name).name
+        extra = []
+        for code in self.privacy.check(text, leaf):
+            if code.startswith('note:') or code in self.privacy.check('', leaf):
+                self.add(code, key)
+                continue
+            lines = [n for n, line in enumerate(text.splitlines(), 1)
+                     if code in self.privacy.check(line, leaf)]
+            if not lines:
+                self.add(code, key)
+            extra.extend((code, n) for n in lines)
+        self.reviewer.source(key, name, text, self.origins[key], extra)
+        from rules import scan_text
+        for code, n in scan_text(text):
+            self.body_hits.setdefault((key, code), set()).add(n)
+
+    def confirm_text(self, report):
+        # Only after the complete media, tool, archive and metadata results.
+        review = self.reviewer
+        if (report['result'] != 'REVIEW' or not review.pending or
+                {i['id'] for i in report['issues']} != set(review.issues)):
+            raise ValueError('unresolved deep findings')
+        checked = review.finish()
+        if checked['result'] != 'PASS':
+            raise ValueError('incomplete review')
+        report.update(result='PASS', issues=[], levels={})
+        report['notes']['recorded'] = checked['notes']['recorded']
+
     def add(self, code, key='', line=0, allow_review=False):
         if code.startswith('note:'):
             self.notes[code[5:]] += 1
             return
         allow_review = allow_review and key not in self.unreviewable
         key_id = sha256((key + '\0' + code).encode()).hexdigest()
-        if allow_review and key_id in self.reviewed:
-            self.notes['reviewed-' + code] += 1
-            return
         hit = {'severity': 'REVIEW' if code in REVIEW_CODES else 'BLOCK',
                'code': code, 'id': key_id, 'line': line, 'reviewable': allow_review}
         if key in self.origins:
@@ -336,7 +374,12 @@ class Gate:
             except UnicodeError:
                 text = None
             if text is not None:
-                if key in self.evidence.active and kind == 'file' and len(chain) > 1:
+                if (self.reviewer and key not in self.unreviewable and kind == 'file'
+                        and name.lower().endswith(('.py', '.ts', '.tsx', '.js', '.jsx', '.mts',
+                                                   '.cts', '.mjs', '.cjs', '.ps1', '.json', '.txt'))
+                        and len(chain) == 1 and raw == data and pkg['counts']['text'] == 1):
+                    self.source(key, name, text)
+                elif key in self.evidence.active and kind == 'file' and len(chain) > 1:
                     self.nested(key, chain[1:], raw, text, 'zip')
                 else:
                     self.text(key, text, chain[-1], primary=False)
@@ -390,9 +433,17 @@ class Gate:
         for group in report['groups']:
             code, level = group['code'], group['level']
             for package, _ in group['locations']:
+                if (group['source'] == '正文' and level in ('review', 'stop')
+                        and group['lines'] and self.body_hits.get((packages[package], code))
+                        == set(group['lines'])):
+                    continue
                 self.add('note:' + code if level == 'note' else code, packages[package],
                          next(iter(group['lines']), 0), level in ('review', 'stop') and code != 'checksum')
         verified_sites.confirm(self.review_context, self.findings, self.notes, self.scope)
+        if self.reviewer:
+            self.notes.update(self.reviewer.notes)
+            for stamp, issue in self.reviewer.issues.items():
+                self.findings[stamp] = dict(issue, severity='REVIEW' if issue['reviewable'] else 'BLOCK')
         levels = Counter(item['severity'] for item in self.findings.values())
         result = 'BLOCK' if levels['BLOCK'] else 'REVIEW' if levels['REVIEW'] else 'PASS'
         return {'result': result, 'levels': dict(levels), 'counts': dict(self.counts),

@@ -30,7 +30,7 @@ The optional [GitHub Preflight skill](skills/github-preflight/SKILL.md) checks s
 
 For a Release, the default check covers the tag, title, notes and text attachments. **Binary attachments are checked by name and digest only.** The default workflow skips unpacking archives, inspecting EXEs, decoding media and requesting rebuilds. Standalone Release Check still scans archives as before.
 
-The core check recognizes a few unambiguous syntax patterns. For a possible test fixture or third-party credit, [review the evidence locally](skills/github-preflight/references/workflow.md#文本复核). A verified decision is scoped to the repository, file, rule and relevant content. A new finding still needs review. Credential scanner hits and identity failures cannot be approved this way.
+Both modes recognize narrow syntax patterns such as typed parameters and Fetch credential modes. For a possible fixture or public credit, [verify every flagged line](skills/github-preflight/references/workflow.md#文本复核). Both modes can reuse the same repository-scoped text evidence. Deep detectors retain their own checks. The installer archives legacy global approvals locally and removes them from the active configuration. Gitleaks findings, invalid identities and incomplete checks still block the operation.
 
 **Core installation.** From a reviewed checkout, use Python 3.10+, Git and a verified Gitleaks executable. Adjust the executable path below (`gitleaks.exe` on Windows). The installer pins its digest locally. Use a private scratch directory outside the checkout.
 

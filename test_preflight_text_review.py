@@ -53,7 +53,7 @@ class TextReviewTests(unittest.TestCase):
         (self.root / 'scripts').mkdir()
         (self.root / 'engine').mkdir()
         (self.root / 'local.json').write_text('{}', encoding='utf-8')
-        for name in ('text_review.py', 'benign_syntax.py'):
+        for name in ('text_review.py', 'benign_syntax.py', 'core_gate.py', 'fixture_review.py', 'script_review.py'):
             shutil.copyfile(SCRIPTS / name, self.root / 'scripts' / name)
         shutil.copyfile(ROOT / 'rules.py', self.root / 'engine/rules.py')
         self.store = self.root / 'text-reviews.json'

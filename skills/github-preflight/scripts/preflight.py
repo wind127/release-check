@@ -186,10 +186,17 @@ def run(repo, fn, *, destination=None, deep=False, confirmations=()):
     from scanner import configuration as deep_config
     from media_gate import MediaGate as Gate
     import target_scope
+    if not hasattr(Gate, 'bind_reviews'):
+        raise DeepInstallRequired()
     tools, reviewed = deep_config()
     with tempfile.TemporaryDirectory(prefix='preflight-') as directory:
         gate = Gate(tools, reviewed, directory)
-        gate.scope.update(b'github-preflight/deep-v1')
+        gate.scope.update(b'github-preflight/deep-v2')
+        slug = review_target(repo, destination)
+        if slug:
+            gate.bind_reviews(public_history.ROOT, slug, confirmations)
+        elif confirmations:
+            raise ValueError('unique GitHub target required')
         try:
             _, origin = public_history._origin(repo)
         except (AttributeError, ValueError, RuntimeError):
@@ -197,7 +204,12 @@ def run(repo, fn, *, destination=None, deep=False, confirmations=()):
         if origin and (destination is None or destination == origin):
             gate.media_target = target_scope.canonical(repo)
         fn(gate)
-        return gate.finish()
+        report = gate.finish()
+        if slug and review_target(repo, destination) != slug:
+            raise ValueError('target changed')
+        if confirmations:
+            gate.confirm_text(report)
+        return report
 
 
 def show(report):
@@ -267,8 +279,8 @@ def main():
     repo = Git(args.root)
     mode = args.mode
     deep = args.deep or mode == 'media-review'
-    if args.confirm and (deep or mode not in ('commit', 'push', 'public')):
-        raise ValueError('review a core Git scope only')
+    if args.confirm and mode not in ('commit', 'push', 'public'):
+        raise ValueError('review a Git scope only')
     if deep or mode == 'receipt':
         require_deep()
     updates = None

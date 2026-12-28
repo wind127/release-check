@@ -109,7 +109,8 @@ def policy(name, *, core=False):
         h.update(json.dumps(config, sort_keys=True).encode())
         for filename in ('engine/rules.py', 'scripts/preflight.py', 'scripts/core_gate.py',
                          'scripts/benign_syntax.py', 'scripts/text_review.py', 'scripts/checks.py',
-                         'scripts/git_scope.py', 'scripts/public_history.py'):
+                         'scripts/git_scope.py', 'scripts/public_history.py',
+                         'scripts/fixture_review.py', 'scripts/script_review.py'):
             h.update(sha256(_trusted(ROOT / filename).read_bytes()).digest())
         return h.hexdigest()
     files = [ROOT / 'local.json']
@@ -132,8 +133,6 @@ def policy(name, *, core=False):
 
 def _state(name, core):
     rules = policy(name, core=core)
-    if not core:
-        return rules, None
     from text_review import policy_rows
     approvals = frozenset(policy_rows(ROOT, name))
     if not all(re.fullmatch('[0-9a-f]{64}', key) for key in approvals):

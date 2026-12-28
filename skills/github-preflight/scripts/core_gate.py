@@ -8,6 +8,8 @@ import stat
 import sys
 import tempfile
 
+from itertools import chain
+
 import checks
 import benign_syntax
 import text_review
@@ -104,50 +106,66 @@ class CoreGate:
         self.root, self.slug = root, slug
         self.reviewed = text_review.policy_rows(root, slug)
         self.confirmations = set(confirmations)
+        if len(self.confirmations) != len(confirmations):
+            raise ValueError('duplicate confirmation')
         self.scope.update(text_review.digest('origin', slug).encode())
         self.policy = text_review.digest(*(sha256((root / path).read_bytes()).hexdigest()
-            for path in ('engine/rules.py', 'scripts/benign_syntax.py', 'scripts/text_review.py')))
+            for path in ('engine/rules.py', 'scripts/benign_syntax.py', 'scripts/text_review.py',
+                         'scripts/fixture_review.py', 'scripts/script_review.py', 'scripts/core_gate.py')))
 
     def add(self, code, key='', line=0):
         stamp = sha256((key + '\0' + code).encode()).hexdigest()
         self.issues.setdefault(stamp, dict(code=code, line=line, id=stamp, reviewable=False))
 
-    def source(self, key, name, text, obj):
+    def source(self, key, name, text, obj, supplement=()):
         """Each occurrence needs proof. Never share a decision with another line or file."""
         lines = None
         pending = {}
         occurrence = Counter()
-        for code, line in scan_text(text):
+        for code, line in chain(scan_text(text), supplement):
             if code == 'example':
                 continue
             if lines is None:
                 lines = text.splitlines()
             i = line - 1
-            if benign_syntax.proven(name, lines[i], code):
+            if benign_syntax.proven_at(name, lines, i, 'email' if code == 'guard-contact' else code):
                 self.notes['syntax-' + code] += 1
                 continue
             kind = self.slug and text_review.reason(name, lines, i, code, text)
             if not kind:
                 self.add(code, key, line)
                 continue
-            context = lines[max(0, i-2):i+3]
-            # Recheck evidence-dependent test setup as well as the local statement.
-            if kind in ('mock-authorization', 'synthetic-secret'):
-                context = text
-            signature = text_review.digest(self.policy, self.slug, name, code, kind, context)
-            occurrence[signature] += 1
-            stamp = text_review.digest(signature, occurrence[signature])
+            # Bind fixtures to the entire file. A notice or a literal refusal test
+            # can recur in different versions with the same immediate context.
+            context = key
+            if kind in ('upstream-notice', 'rejection-case'):
+                context = lines[max(0, i-2):i+3]
+            policy = self.guard_policy if code.startswith('guard') else self.policy
+            signature = text_review.digest(policy, self.slug, name, code, kind, context)
+            # One whole-blob decision covers the individually checked list of
+            # lines. Context-only evidence still needs an occurrence counter.
+            stamp = signature
+            if context != key:
+                occurrence[signature] += 1
+                stamp = text_review.digest(signature, occurrence[signature])
             if stamp in self.reviewed:
                 self.notes['reviewed-' + code] += 1
                 continue
             pending.setdefault((code, kind), []).append((line, stamp))
-        for (code, kind), group in pending.items():
-            # Tickets include the whole blob, even though reuse depends on the evidence.
-            key_id = text_review.digest('ticket', self.slug, key, code, group)
-            ticket = kind + ':' + key_id
-            self.pending[ticket] = {stamp for _, stamp in group}
-            self.issues[key_id] = dict(code=code, line=group[0][0], lines=[n for n, _ in group],
-                                       id=key_id, reason=kind, object=obj[:12], reviewable=True)
+        # One ticket for overlapping primary and secondary evidence. Keep each
+        # detector and occurrence in the ticket digest, including distinct lines.
+        groups = {}
+        for (code, kind), hits in pending.items():
+            topic = text_review.SECONDARY.get(code, code)
+            groups.setdefault((kind, topic), {})[code] = hits
+        for (kind, _), group in groups.items():
+            key_id = text_review.digest('ticket', self.slug, key, sorted(group.items()))
+            pairs = [pair for hits in group.values() for pair in hits]
+            lines_hit = sorted({n for n, _ in pairs})
+            self.pending[kind + ':' + key_id] = {stamp for _, stamp in pairs}
+            self.issues[key_id] = dict(code=next(iter(group)), codes=list(group),
+                line=lines_hit[0], lines=lines_hit, id=key_id, reason=kind,
+                object=obj[:12], reviewable=True)
 
     def external(self, codes):
         for code in codes:
