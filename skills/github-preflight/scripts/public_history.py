@@ -14,6 +14,7 @@ import tempfile
 
 ROOT = Path(__file__).resolve().parents[1]
 STORE = 'public-baselines.json'
+MAX_STORE = 2_000_000
 REMOTE = re.compile(r'(?:https://github\.com/|git@github\.com:|ssh://git@github\.com/)'
                     r'([a-z0-9][a-z0-9-]*/[a-z0-9_.-]+)/?', re.ASCII | re.I)
 OID = re.compile(r'[a-f0-9]{40}')
@@ -95,19 +96,24 @@ def _trusted(path):
 
 
 def policy(name, *, core=False):
-    """Include verified tool pins and all local evidence, excluding this cache."""
+    """Bind a baseline to the scanner and the policy used for its mode."""
     engine = 'engine/rules.py' if core else 'engine/audit.py'
     if (ROOT / 'scripts/install.py').exists() or not (ROOT / engine).is_file():
         raise ValueError('installed skill required')
     if core:
-        # The core baseline never depends on media evidence, decoders or PE tooling.
-        h = sha256(b'preflight-core-v1')
-        for filename in ('local.json', 'engine/rules.py', 'scripts/preflight.py',
-                         'scripts/core_gate.py', 'scripts/checks.py', 'scripts/git_scope.py',
-                         'scripts/public_history.py'):
+        # Legacy decisions and deep tool pins have no effect on a core check.
+        config = json.loads(_trusted(ROOT / 'local.json').read_bytes())
+        config.pop('reviewed', None)
+        config['tools'] = {'gitleaks': config['tools']['gitleaks']}
+        h = sha256(b'preflight-core-v2')
+        h.update(json.dumps(config, sort_keys=True).encode())
+        for filename in ('engine/rules.py', 'scripts/preflight.py', 'scripts/core_gate.py',
+                         'scripts/benign_syntax.py', 'scripts/text_review.py', 'scripts/checks.py',
+                         'scripts/git_scope.py', 'scripts/public_history.py'):
             h.update(sha256(_trusted(ROOT / filename).read_bytes()).digest())
         return h.hexdigest()
-    files = [ROOT / 'local.json', *ROOT.glob('*-reviews.json')]
+    files = [ROOT / 'local.json']
+    files.extend(p for p in ROOT.glob('*-reviews.json') if p.name != 'text-reviews.json')
     for folder in ('scripts', 'engine', 'rulesets'):
         files.extend(p for p in (ROOT / folder).iterdir() if p.suffix in ('.py', '.ps1'))
     # A decoder upgrade or withdrawal of a public decision invalidates the
@@ -124,11 +130,22 @@ def policy(name, *, core=False):
     return digest.hexdigest()
 
 
+def _state(name, core):
+    rules = policy(name, core=core)
+    if not core:
+        return rules, None
+    from text_review import policy_rows
+    approvals = frozenset(policy_rows(ROOT, name))
+    if not all(re.fullmatch('[0-9a-f]{64}', key) for key in approvals):
+        raise ValueError('unexpected review identifier')
+    return rules, approvals
+
+
 def _read():
     path = ROOT / STORE
     if not path.exists() and not path.is_symlink():
         return {}
-    if _trusted(path).stat().st_size > 2_000_000:
+    if _trusted(path).stat().st_size > MAX_STORE:
         raise ValueError('oversized public baseline store')
     rows = json.loads(path.read_bytes())
     if not isinstance(rows, dict):
@@ -141,14 +158,26 @@ def _key(name, core=False):
     return sha256((prefix + name).encode()).hexdigest()
 
 
-def _record(name, branch, head, rules):
-    return {'head': head, 'binding': sha256(
-        json.dumps([name, branch, head, rules]).encode()).hexdigest()}
+def _record(name, branch, head, rules, approvals=None):
+    scope = [name, branch, head, rules]
+    row = {'head': head}
+    if approvals is not None:
+        row['reviews'] = sorted(approvals)
+        scope.append(row['reviews'])
+    row['binding'] = sha256(json.dumps(scope).encode()).hexdigest()
+    return row
 
 
-def _base(repo, row, name, branch, head, rules, tip):
+def _base(repo, row, name, branch, head, rules, tip, approvals=None):
     old = row['head']
-    if not OID.fullmatch(old) or row != _record(name, branch, old, rules):
+    # Additional decisions cannot make a previously clean scan unsafe.
+    # A revoked decision might have been needed to pass the original scan.
+    previous = None
+    if approvals is not None:
+        previous = set(row['reviews'])
+        if not previous <= approvals:
+            return None
+    if not OID.fullmatch(old) or row != _record(name, branch, old, rules, previous):
         return None
     # A force-push, missing public head or unrelated fork cannot extend coverage.
     shallow, grafts = repo._run('rev-parse', '--is-shallow-repository',
@@ -172,11 +201,11 @@ def reusable(repo, tip, destination=None, *, core=False):
         row = rows.get(_key(name, core))
         if not row:
             return None
-        rules = policy(name, core=core)
+        rules, approvals = _state(name, core)
         if not OID.fullmatch(row['head']):
             return None
         branch, head = public_head(name)
-        return _base(repo, row, name, branch, head, rules, tip)
+        return _base(repo, row, name, branch, head, rules, tip, approvals)
     except Exception:
         return None
 
@@ -186,13 +215,13 @@ def enroll(repo, requested, run, scan, *, core=False):
     name, url = _origin(repo)
     if name != requested.lower():
         raise ValueError('wrong target')
-    rules = policy(name, core=core)
+    rules, approvals = _state(name, core)
     branch, head = public_head(name)
     if repo.resolve(head + '^{commit}') != head:
         raise ValueError('obtain complete public history first')
     row = _read().get(_key(name, core))
     try:
-        base = _base(repo, row, name, branch, head, rules, head) if row else None
+        base = _base(repo, row, name, branch, head, rules, head, approvals) if row else None
     except (KeyError, RuntimeError, TypeError, ValueError):
         base = None
 
@@ -202,13 +231,16 @@ def enroll(repo, requested, run, scan, *, core=False):
 
     result = run(repo, check)
     if result['result'] == 'PASS':
-        if (_origin(repo) != (name, url) or rules != policy(name, core=core)
+        if (_origin(repo) != (name, url) or (rules, approvals) != _state(name, core)
                 or public_head(name) != (branch, head)):
             raise ValueError('repeat after changed public scope')
         rows = _read()
-        rows[_key(name, core)] = _record(name, branch, head, rules)
+        rows[_key(name, core)] = _record(name, branch, head, rules, approvals)
+        content = json.dumps(rows, sort_keys=True).encode()
+        if len(content) > MAX_STORE:
+            raise ValueError('oversized public baseline store')
         with tempfile.NamedTemporaryFile(dir=ROOT, prefix='.preflight-', delete=False) as f:
-            f.write(json.dumps(rows, sort_keys=True).encode())
+            f.write(content)
         os.replace(f.name, ROOT / STORE)
         result['notes']['public-baseline-stored'] = 1
     return result

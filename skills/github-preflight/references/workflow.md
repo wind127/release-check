@@ -4,6 +4,23 @@
 
 SCRIPT 和 PUBLISH 分别代表已安装的 scripts/preflight.py 与 scripts/publish.py。只检查单个 EXE、压缩包或演示素材时使用 SCRIPT --deep files FILE。不要为一次素材检查触发整仓深查。
 
+## 文本复核
+
+轻量模式只对唯一 GitHub origin 的受控测试样例和第三方版权行提供 REVIEW。实际推送地址必须匹配。无匹配目标、身份和提交消息、文件名、附件、未识别的敏感值都不能使用文本记录放行。只读执行 commit、push 或 public 检查。钩子报错时用相同索引或实际推送范围重现，历史版本按报告中的 object 定位 Git 对象，核实对应文件、lines 全部行和用途，勿在回复或日志复制原文。
+
+- mock-authorization 和 synthetic-secret 要核实虚构值的来源、使用位置、模拟服务和断言，排除可用凭据或真实外发。
+- rejection-case 和 mock-install 要核实合成地址或路径只用于负向测试，不指向实际内网或用户目录。
+- upstream-notice 要核对第三方原始许可证与署名，确认该行确属公开版权信息。
+
+每一项都已有证据且获得本机登记授权时，按该次报告中各项的 reason 和 id 组合参数。仅对已逐项核实的完整集合重复 --confirm，置于子命令前。不得把命令输出自动转成批准参数。下例中 SCRIPT 是已安装的 scripts/preflight.py。新引用省略 --base。
+
+~~~shell
+python -I -B -X utf8 SCRIPT --confirm REASON:ID commit
+python -I -B -X utf8 SCRIPT --confirm REASON:ID push --tip LOCAL_REF --base REMOTE_OID
+~~~
+
+脚本重新检查输入并拒绝过期、遗漏、错配或夹带阻断项的登记。登记本身不提交、不推送。重跑原检查，只有 PASS 才继续已授权操作。仅在安装目录的 text-reviews.json 保存仓库和证据摘要，不存原文。复用要求仓库、路径、规则、命中内容与证据上下文一致。新命中须另查。凭据测试的完整文件参与校验。规则更新或撤销相关记录会使已登记的历史基线需要重验。原先 local.json 内未区分仓库的记录不能代替轻量复核。
+
 ## 公开历史复用
 
 仅在需要减少新分支或标签的历史重复检查时，对已确认公开的仓库登记。使用本地已有的完整默认分支对象。深查需要独立基线时在 baseline 前加 --deep。两种模式的记录相互隔离。
@@ -73,7 +90,7 @@ PRIVATE_RECORD 必须是仓库外的新文件。receipt 记录干净工作树的
 
 ## 审查和执行
 
-核对原始风险位置时只在本地查看，报告中的 object 是 Git 对象或文件摘要前缀，line 为可用行号。仅确认具体样例或已获准公开的署名属于误报后，才能将该项 reviewable 为真的完整 id 写进安装目录 local.json 的 reviewed 数组。记录只对应确切路径、内容及规则类别。任何修改都会使原记录失效。禁止按文件类型、测试目录、整类或整仓库豁免。不可放行工具错误、缺口、真实泄露、未经审阅的署名或 Gitleaks 命中。
+深查的旧记录仅适用于原有深查流程。不要把轻量报告中的编号添加到 local.json 或直接修改记录。真实风险、身份错误和必要检查失败必须处理后复验。
 
 publish.py 不带 --apply 只读检查。人工清单、实际目标、账号、权限和发布授权全部确认后，才可在同一命令 --repo 参数后、子命令之前加入 --apply --reviewed SCOPE。SCOPE 必须来自刚刚通过的同一预检。执行前程序再次检查并对照范围，发布时使用已检查的附件副本。发布后匿名回查可见性、分支、标签、说明和每份附件的服务端摘要，区分发布失败、校验失败与未覆盖项。网络异常先核实状态，避免重复发布。
 

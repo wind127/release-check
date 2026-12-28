@@ -9,6 +9,8 @@ import sys
 import tempfile
 
 import checks
+import benign_syntax
+import text_review
 
 ROOT = Path(__file__).resolve().parents[1]
 # Use the shared Release Check rules in a source checkout and the bundled
@@ -27,7 +29,7 @@ def configuration():
     if not scratch.is_absolute() or not scratch.is_dir():
         raise ValueError('scratch')
     tempfile.tempdir = str(scratch)
-    return {'gitleaks': exe}, set(cfg.get('reviewed', []))
+    return {'gitleaks': exe}, set()  # Unscoped legacy IDs are not approvals.
 
 
 def regular(path):
@@ -86,30 +88,81 @@ class CoreGate:
     deep = False
 
     def __init__(self, tools, reviewed, scratch):
-        self.tools, self.reviewed = tools, reviewed
+        self.tools = tools
         self.extra = Path(scratch) / 'text'
-        self.scope = sha256(b'github-preflight/core-v1\0')
+        self.scope = sha256(b'github-preflight/core-v2\0')
         self.counts, self.notes, self.issues = Counter(), Counter(), {}
         self.seen = set()
         self.origin = b''
 
-    def add(self, code, key='', line=0, reviewable=False):
+        self.slug = ''
+        self.reviewed = set()
+        self.confirmations = set()
+        self.pending = {}
+
+    def bind(self, root, slug, confirmations=()):
+        self.root, self.slug = root, slug
+        self.reviewed = text_review.policy_rows(root, slug)
+        self.confirmations = set(confirmations)
+        self.scope.update(text_review.digest('origin', slug).encode())
+        self.policy = text_review.digest(*(sha256((root / path).read_bytes()).hexdigest()
+            for path in ('engine/rules.py', 'scripts/benign_syntax.py', 'scripts/text_review.py')))
+
+    def add(self, code, key='', line=0):
         stamp = sha256((key + '\0' + code).encode()).hexdigest()
-        if reviewable and stamp in self.reviewed:
-            self.notes['reviewed-' + code] += 1
-            return
-        self.issues.setdefault(stamp, dict(code=code, line=line, id=stamp))
+        self.issues.setdefault(stamp, dict(code=code, line=line, id=stamp, reviewable=False))
+
+    def source(self, key, name, text, obj):
+        """Each occurrence needs proof. Never share a decision with another line or file."""
+        lines = None
+        pending = {}
+        occurrence = Counter()
+        for code, line in scan_text(text):
+            if code == 'example':
+                continue
+            if lines is None:
+                lines = text.splitlines()
+            i = line - 1
+            if benign_syntax.proven(name, lines[i], code):
+                self.notes['syntax-' + code] += 1
+                continue
+            kind = self.slug and text_review.reason(name, lines, i, code, text)
+            if not kind:
+                self.add(code, key, line)
+                continue
+            context = lines[max(0, i-2):i+3]
+            # Recheck evidence-dependent test setup as well as the local statement.
+            if kind in ('mock-authorization', 'synthetic-secret'):
+                context = text
+            signature = text_review.digest(self.policy, self.slug, name, code, kind, context)
+            occurrence[signature] += 1
+            stamp = text_review.digest(signature, occurrence[signature])
+            if stamp in self.reviewed:
+                self.notes['reviewed-' + code] += 1
+                continue
+            pending.setdefault((code, kind), []).append((line, stamp))
+        for (code, kind), group in pending.items():
+            # Tickets include the whole blob, even though reuse depends on the evidence.
+            key_id = text_review.digest('ticket', self.slug, key, code, group)
+            ticket = kind + ':' + key_id
+            self.pending[ticket] = {stamp for _, stamp in group}
+            self.issues[key_id] = dict(code=code, line=group[0][0], lines=[n for n, _ in group],
+                                       id=key_id, reason=kind, object=obj[:12], reviewable=True)
 
     def external(self, codes):
         for code in codes:
             self.add(code)
 
-    def text(self, key, text, reviewable=False, extra=False):
+    def text(self, key, text, extra=False):
         for code, line in scan_text(text):
             if code != 'example':
-                self.add(code, key, line, reviewable)
+                self.add(code, key, line)
         # Git's patch scan does not cover messages, annotated tags or release inputs.
-        if extra and text:
+        if extra:
+            self.extra_text(text)
+
+    def extra_text(self, text):
+        if text:
             self.extra.mkdir(exist_ok=True)
             with (self.extra / 'inputs.txt').open('ab') as stream:
                 stream.write(text.encode('utf-8') + b'\n\n')
@@ -131,7 +184,7 @@ class CoreGate:
                 self.add('identity-incomplete', key)
         self.text(key, text, extra=kind != 'identity')
 
-    def inspect(self, name, digest, text, role='file', converted=False):
+    def inspect(self, name, digest, text, role='file', converted=False, oid=''):
         key = sha256(name.encode() + b'\0' + digest.encode()).hexdigest()
         if role != 'file':
             key = role + ':' + key
@@ -143,14 +196,18 @@ class CoreGate:
         if (Path(name).name.lower() in {'.env', '.git-credentials', 'id_rsa', 'id_ed25519', '.netrc'}
                 or name.lower().endswith(('.pfx', '.p12', '.kdbx'))):
             self.add('sensitive-filename', key)
-        self.text(key, name, role == 'file')
+        self.text(key, name)
         if text is None:
             self.notes['binary-content-not-inspected'] += 1
+        elif role == 'file':
+            self.source(key, name, text, oid or digest)
+            if converted:
+                self.extra_text(text)
         else:
-            self.text(key, text, role == 'file', extra=converted or role != 'file')
+            self.text(key, text, extra=True)
 
     def file(self, name, data, oid=''):
-        self.inspect(name, sha256(data).hexdigest(), decode(data), converted=b'\0' in data)
+        self.inspect(name, sha256(data).hexdigest(), decode(data), converted=b'\0' in data, oid=oid)
 
     def path(self, path, role='asset'):
         before = regular(path)
@@ -183,6 +240,17 @@ class CoreGate:
     def finish(self):
         if self.extra.exists():
             self.external(checks.run_gitleaks(self.tools, self.extra, 'dir'))
-        return dict(result='BLOCK' if self.issues else 'PASS', mode='core',
+        blocked = any(not x['reviewable'] for x in self.issues.values())
+        if self.confirmations:
+            if self.confirmations != self.pending.keys():
+                self.add('stale-or-incomplete-review')
+                blocked = True
+            if not blocked:
+                additions = set().union(*self.pending.values())
+                text_review.record(self.root, self.slug, self.reviewed, additions)
+                self.notes['recorded'] = len(additions)
+                self.issues.clear()
+        result = 'BLOCK' if blocked else 'REVIEW' if self.issues else 'PASS'
+        return dict(result=result, mode='core',
                     scope=self.scope.hexdigest(), counts=dict(self.counts),
                     issues=list(self.issues.values()), notes=dict(self.notes))

@@ -12,6 +12,7 @@ import test_preflight_scope as fixtures
 sys.path.insert(0, str(Path(__file__).resolve().parent / 'skills/github-preflight/scripts'))
 import preflight
 import public_history as history
+import text_review
 
 
 class AdvertisementTests(unittest.TestCase):
@@ -50,10 +51,13 @@ class PublicHistoryTests(unittest.TestCase):
         self.install = Path(work.name).resolve()
         for name in ('engine/audit.py', 'engine/rules.py', 'scripts/preflight.py', 'scripts/core_gate.py',
                      'scripts/git_scope.py', 'scripts/public_history.py', 'scripts/checks.py',
+                     'scripts/text_review.py', 'scripts/benign_syntax.py',
                      'rulesets/guard.py', 'local.json'):
             path = self.install / name
             path.parent.mkdir(exist_ok=True)
             path.write_text('{}', encoding='utf8')
+        self.config = self.install / 'local.json'
+        self.config.write_text(json.dumps({'tools': {'gitleaks': {'sha256': 'a' * 64}}}))
         root = patch.object(history, 'ROOT', self.install)
         root.start()
         self.addCleanup(root.stop)
@@ -80,11 +84,67 @@ class PublicHistoryTests(unittest.TestCase):
         self.assertIsNone(history.reusable(self.repo, self.head))
         self.assertEqual(self.enroll()['counts']['commit'], 1)
         self.assertEqual(history.reusable(self.repo, self.head), self.head)
+        text_review.record(self.install, 'example/other', set(), {'a' * 64})
+        self.assertEqual(history.reusable(self.repo, self.head), self.head)
         (self.install / 'visual-reviews.json').write_text('{}')
         self.assertIsNone(history.reusable(self.repo, self.head))
         self.assertEqual(history.reusable(self.repo, self.head, core=True), self.head)
         (self.install / 'engine/rules.py').write_text('changed')
         self.assertIsNone(history.reusable(self.repo, self.head, core=True))
+
+    def test_core_policy_uses_only_relevant_configuration(self):
+        original = history.policy('example/demo', core=True)
+        cfg = json.loads(self.config.read_bytes())
+        cfg['reviewed'] = ['a' * 64]
+        cfg['tools']['lychee'] = {'sha256': 'c' * 64}
+        self.config.write_text(json.dumps(cfg))
+        self.assertEqual(history.policy('example/demo', core=True), original)
+        for name in ('scripts/benign_syntax.py', 'scripts/text_review.py'):
+            path = self.install / name
+            path.write_text('updated')
+            self.assertNotEqual(history.policy('example/demo', core=True), original)
+            path.write_text('{}')
+        cfg['tools']['gitleaks']['sha256'] = 'b' * 64
+        self.config.write_text(json.dumps(cfg))
+        self.assertNotEqual(history.policy('example/demo', core=True), original)
+
+    def test_review_additions_reuse_history_but_revocation_rescans(self):
+        text_review.record(self.install, 'example/demo', set(), {'a' * 64})
+        self.assertEqual(self.enroll(core=True)['counts']['commit'], 1)
+        text_review.record(self.install, 'example/demo', {'a' * 64}, {'b' * 64})
+        self.assertEqual(history.reusable(self.repo, self.head, core=True), self.head)
+        store = self.install / text_review.STORE
+        store.rename(self.install / 'revoked.json')
+        text_review.record(self.install, 'example/demo', set(), {'b' * 64})
+        self.assertIsNone(history.reusable(self.repo, self.head, core=True))
+        self.assertEqual(self.enroll(core=True)['counts']['commit'], 1)
+        store.rename(self.install / 'removed.json')
+        self.assertIsNone(history.reusable(self.repo, self.head, core=True))
+
+    def test_changed_or_invalid_review_evidence_does_not_authorize_reuse(self):
+        text_review.record(self.install, 'example/demo', set(), {'a' * 64})
+        self.enroll(core=True)
+        original = self.cache.read_bytes()
+        rows = json.loads(original)
+        rows[history._key('example/demo', True)]['reviews'] = []
+        self.cache.write_text(json.dumps(rows))
+        self.assertIsNone(history.reusable(self.repo, self.head, core=True))
+        self.cache.write_bytes(original)
+        store = self.install / text_review.STORE
+        saved = store.read_bytes()
+        store.write_text('{}')
+        self.assertIsNone(history.reusable(self.repo, self.head, core=True))
+        store.write_bytes(saved)
+
+        def change_during_scan(repo, check):
+            result = preflight.run(repo, check)
+            store.rename(self.install / 'revoked.json')
+            return result
+
+        with self.assertRaises(ValueError):
+            history.enroll(self.repo, 'example/demo', change_during_scan,
+                           preflight.scan_history, core=True)
+        self.assertEqual(self.cache.read_bytes(), original)
 
     def test_build_capture(self):
         from hashlib import sha256

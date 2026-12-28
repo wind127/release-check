@@ -159,12 +159,29 @@ class DeepInstallRequired(RuntimeError):
     """Use install.py --update with the complete tool manifest and rules."""
 
 
-def run(repo, fn, *, destination=None, deep=False):
+def review_target(repo, destination):
+    try:
+        if repo._run('remote').splitlines() != [b'origin']:
+            return ''
+        slug, origin = public_history._origin(repo)
+        return slug if destination is None or origin == destination else ''
+    except (AttributeError, RuntimeError, ValueError):
+        return ''
+
+
+def run(repo, fn, *, destination=None, deep=False, confirmations=()):
     if not deep:
         tools, reviewed = configuration()
         with tempfile.TemporaryDirectory(prefix='preflight-core-') as directory:
             gate = CoreGate(tools, reviewed, directory)
+            slug = review_target(repo, destination)
+            if slug:
+                gate.bind(public_history.ROOT, slug, confirmations)
+            elif confirmations:
+                raise ValueError('unique GitHub target required')
             fn(gate)
+            if slug and review_target(repo, destination) != slug:
+                raise ValueError('target changed')
             return gate.finish()
     from scanner import configuration as deep_config
     from media_gate import MediaGate as Gate
@@ -212,6 +229,8 @@ def receipt(repo, paths, destination):
 def parser():
     p = argparse.ArgumentParser(description=__doc__)
     p.add_argument('--deep', action='store_true', help='Opt in to media, EXE, archive and other extended checks')
+    p.add_argument('--confirm', action='append', default=[], metavar='REASON:ID',
+                   help='Record individually verified text findings for this repository only')
     p.add_argument('--root', type=Path, default=Path.cwd())
     modes = p.add_subparsers(dest='mode', required=True)
     for name in ('commit', 'public', 'hook-commit'):
@@ -248,6 +267,8 @@ def main():
     repo = Git(args.root)
     mode = args.mode
     deep = args.deep or mode == 'media-review'
+    if args.confirm and (deep or mode not in ('commit', 'push', 'public')):
+        raise ValueError('review a core Git scope only')
     if deep or mode == 'receipt':
         require_deep()
     updates = None
@@ -310,7 +331,7 @@ def main():
     actual = None
     if mode == 'hook-push':
         actual = args.url.encode() if args.remote == 'origin' else b''
-    report = run(repo, check, destination=actual, deep=deep)
+    report = run(repo, check, destination=actual, deep=deep, confirmations=args.confirm)
     if mode.startswith('hook-') and report['result'] == 'PASS':
         return 0
     return show(report)

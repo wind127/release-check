@@ -16,7 +16,8 @@ from privacy_tools import SOURCES
 from git_scope import executable
 
 EVENTS = {'pre-commit': 'hook-commit', 'commit-msg': 'hook-message', 'pre-push': 'hook-push'}
-CORE = ('preflight.py', 'publish.py', 'git_scope.py', 'core_gate.py', 'checks.py', 'public_history.py')
+CORE = ('preflight.py', 'publish.py', 'git_scope.py', 'core_gate.py', 'checks.py', 'public_history.py',
+        'benign_syntax.py', 'text_review.py')
 MODULES = CORE + ('scanner.py', 'privacy_tools.py',
            'verified_sites.py', 'evidence.py', 'pe_review.py', 'media_review.py',
            'target_scope.py', 'media_gate.py', 'media_store.py', 'motion_worker.py',
