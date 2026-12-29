@@ -57,7 +57,10 @@ On Windows, double-click **check.cmd** to select one or more files and open the 
 ```shell
 python -I -B -X utf8 check.py build.zip package.tgz
 python -I -B -X utf8 check.py --no-ocr release.bundle
+python -I -B -X utf8 check.py --json build.zip
 ```
+
+With explicit files, `--json` prints a single JSON summary with input and finding counts, the exit code and the HTML report path relative to `check.py`. Input names and matched text stay out of this summary. Keep the full reports private.
 
 Expand an input such as **P01** to see its SHA-256, entry numbers and lines. Each **#** counts distinct names in archive order from 1, including directory entries. Duplicate names can share an index and are flagged separately. **›** separates archive levels. Historical files use Git object prefixes. Drop a file onto the report to compare its bytes by SHA-256 in the browser. This does not rerun the checks.
 

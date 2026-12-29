@@ -59,7 +59,10 @@ Windows 双击 **check.cmd** 可多选文件并打开报告，此模式依赖 tk
 ```shell
 python -I -B -X utf8 check.py build.zip package.tgz
 python -I -B -X utf8 check.py --no-ocr release.bundle
+python -I -B -X utf8 check.py --json build.zip
 ```
+
+明确指定文件时可加 `--json`，输出一条 JSON 汇总，包含输入数量、各类发现的组数、退出码和相对 `check.py` 的 HTML 报告路径。汇总中不含输入文件名和命中原文。完整报告请妥善保管。
 
 展开 **P01** 等编号可查看文件的 SHA-256、条目序号和行号。每层 **#** 按归档原顺序从 1 开始给不同名称编号，含目录。同名条目可能共享编号，另有重复项提示。**›** 分隔不同压缩层，历史文件以 Git 对象号前缀定位。将文件拖入报告即可在浏览器本地比对 SHA-256，不会重新扫描。
 

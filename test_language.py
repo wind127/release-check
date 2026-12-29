@@ -29,6 +29,21 @@ class LanguageTests(unittest.TestCase):
                 self.assertIn(text, out.getvalue())
                 self.assertIn('已读入', out.getvalue())
 
+    def test_json_summary_omits_paths_and_keeps_status(self):
+        import json
+        out = io.StringIO()
+        report = {'packages': [{'name': 'private.txt'}], 'levels': Counter(['gap', 'review'])}
+        with (patch('sys.argv', ['check.py', '--json', 'private.txt']),
+              patch.object(check, 'build_report', return_value=report),
+              patch.object(check, 'new_folder', return_value=Path('.')),
+              patch.object(check, 'save', return_value=check.BASE / 'reports/demo/report.html'),
+              contextlib.redirect_stdout(out)):
+            self.assertEqual(check.main(), 3)
+        self.assertEqual(json.loads(out.getvalue()), {
+            'inputs': 1, 'stop': 0, 'review': 1, 'gap': 1, 'exit_code': 3,
+            'report': 'reports/demo/report.html',
+        })
+
     def test_invalid_arguments(self):
         err = io.StringIO()
         with patch('sys.argv', ['check.py']), contextlib.redirect_stderr(err):

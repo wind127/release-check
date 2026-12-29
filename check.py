@@ -68,6 +68,7 @@ def main():
     ap = Parser(description='只读检查指定本地文件，不递归搜索目录。 Read local files without changing them or scanning folders.')
     ap.add_argument('--no-ocr', action='store_true', help='不调用本机 OCR，图片会标明未读取。 Skip OCR and flag unread images.')
     select = ap.add_mutually_exclusive_group()
+    select.add_argument('--json', action='store_true', help='以 JSON 输出汇总。 Print a JSON summary for explicit files.')
     select.add_argument('--pick', action='store_true', help='手动选择本地文件，检查后打开报告。 Select files and open the report on Windows.')
     select.add_argument('--demo', action='store_true', help='检查两份合成 ZIP 样例，验证扫描结果。 Check two synthetic ZIP files.')
     ap.add_argument('files', type=Path, nargs='*', help='一份或多份文件的路径。 Paths to one or more files.')
@@ -98,11 +99,16 @@ def main():
         return 0
     if not paths:
         ap.error('')
-    print('正在本机检查文件和元数据，含图片时会尝试本机文字识别。' if not args.no_ocr else '正在本机检查文件和元数据。', flush=True)
-    print('Checking files and metadata locally.' if args.no_ocr else 'Checking files and metadata locally, including OCR where available.', flush=True)
+    if not args.json:
+        print('正在本机检查文件和元数据，含图片时会尝试本机文字识别。' if not args.no_ocr else '正在本机检查文件和元数据。', flush=True)
+        print('Checking files and metadata locally.' if args.no_ocr else 'Checking files and metadata locally, including OCR where available.', flush=True)
     report = build_report(paths, ocr=not args.no_ocr)
     html = save(report, new_folder())
     c = report['levels']
+    if args.json:
+        print(json.dumps(dict(inputs=len(report['packages']), stop=c['stop'], review=c['review'],
+                              gap=c['gap'], exit_code=status(report), report=html.relative_to(BASE).as_posix())))
+        return status(report)
     print(f"已读入 {len(report['packages'])} 个输入项。需暂停 {c['stop']} 组，需复核 {c['review']} 组，覆盖缺口 {c['gap']} 组。")
     print(f"Inputs {len(report['packages'])} | High risk {c['stop']} | Review {c['review']} | Coverage gaps {c['gap']}")
     if c['stop']:
