@@ -2,7 +2,7 @@
 
 # Release Check
 
-Before sharing a build, maintainers can find local paths, possible credentials and personal details buried in release archives, with an offline report that leaves out the matched text.
+Before you share a build, scan release archives offline for sensitive information, including possible credentials, local paths and personal details. The report points to each finding and omits the matched text.
 
 The demo checks two synthetic ZIPs. The first contains a machine-specific path on line 2 inside a nested ZIP. The second uses a relative path. Release Check reads both files without changing them.
 
