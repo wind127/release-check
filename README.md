@@ -10,7 +10,7 @@ The demo checks two synthetic ZIPs. The first contains a machine-specific path o
 
 ## Quick start
 
-The demo needs Python 3.10+ and Git for cloning. Use a GitHub account with repository access if the repository is private. No package installation, service keys or paid APIs are required. The CLI explains outcomes and next steps in Chinese and English. The offline HTML report includes English status labels and guidance for each risk level. Detailed findings and some Windows prompts remain in Simplified Chinese.
+The demo needs Python 3.10+ and Git for cloning. No package installation, service keys or paid APIs are required. The CLI explains outcomes and next steps in Chinese and English. The offline HTML report includes English status labels and guidance for each risk level. Detailed findings and some Windows prompts remain in Simplified Chinese.
 
 ```text
 Follow the Quick Start at https://github.com/wind127/release-check in a fresh directory, run the synthetic demo only, and return its verification result and local report path.
@@ -23,6 +23,8 @@ python -I -B -X utf8 check.py --demo
 ```
 
 Success prints **Demo OK** and a path under `reports/`. The same folder contains `before.zip`, `after.zip`, `report.html` and `report.json`. The demo checks that the only finding points to line 2 of the first configuration. Its exit code is 0 when this expectation holds.
+
+**[Check your own files](#check-your-own-files)** with the same script. You can skip the optional Codex skill and Git hooks below for a one-time scan.
 
 ## GitHub preflight for Codex
 
