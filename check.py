@@ -61,16 +61,16 @@ def save(report, folder):
 
 class Parser(argparse.ArgumentParser):
     def error(self, message):
-        self.exit(4, '参数有误，使用 --help 查看用法。\n')
+        self.exit(4, '参数有误，使用 --help 查看用法。 Invalid arguments. Run with --help for usage.\n')
 
 
 def main():
-    ap = Parser(description='只读检查指定本地文件，不递归搜索目录。')
-    ap.add_argument('--no-ocr', action='store_true', help='不调用本机 OCR，图片会标明未读取。')
+    ap = Parser(description='只读检查指定本地文件，不递归搜索目录。 Read local files without changing them or scanning folders.')
+    ap.add_argument('--no-ocr', action='store_true', help='不调用本机 OCR，图片会标明未读取。 Skip OCR and flag unread images.')
     select = ap.add_mutually_exclusive_group()
-    select.add_argument('--pick', action='store_true', help='手动选择本地文件，检查后打开报告。')
-    select.add_argument('--demo', action='store_true', help='检查两份合成 ZIP 样例，验证扫描结果。')
-    ap.add_argument('files', type=Path, nargs='*', help='一份或多份文件的路径。')
+    select.add_argument('--pick', action='store_true', help='手动选择本地文件，检查后打开报告。 Select files and open the report on Windows.')
+    select.add_argument('--demo', action='store_true', help='检查两份合成 ZIP 样例，验证扫描结果。 Check two synthetic ZIP files.')
+    ap.add_argument('files', type=Path, nargs='*', help='一份或多份文件的路径。 Paths to one or more files.')
     args = ap.parse_args()
     if args.files and (args.pick or args.demo):
         ap.error('')
@@ -83,7 +83,7 @@ def main():
         window.withdraw()
         try:
             paths = [Path(p) for p in filedialog.askopenfilenames(parent=window, initialdir=BASE.parent,
-                        title='选择要核对的交付文件，可多选。仅在本机处理')]
+                        title='选择要核对的交付文件，可多选。仅在本机处理 Choose files for local review')]
         finally:
             window.destroy()
         if not paths:
@@ -99,16 +99,26 @@ def main():
     if not paths:
         ap.error('')
     print('正在本机检查文件和元数据，含图片时会尝试本机文字识别。' if not args.no_ocr else '正在本机检查文件和元数据。', flush=True)
+    print('Checking files and metadata locally.' if args.no_ocr else 'Checking files and metadata locally, including OCR where available.', flush=True)
     report = build_report(paths, ocr=not args.no_ocr)
     html = save(report, new_folder())
     c = report['levels']
     print(f"已读入 {len(report['packages'])} 个输入项。需暂停 {c['stop']} 组，需复核 {c['review']} 组，覆盖缺口 {c['gap']} 组。")
+    print(f"Inputs {len(report['packages'])} | High risk {c['stop']} | Review {c['review']} | Coverage gaps {c['gap']}")
+    if c['stop']:
+        print("Pause sharing. Inspect the flagged locations and resolve high-risk findings before retrying.")
+    if c['review']:
+        print("Review the flagged content and confirm permission to share it.")
+    if c['gap']:
+        print("Some content was not fully checked. Inspect it separately or retry with readable input.")
+    if not status(report):
+        print("No risks detected within the checks performed. Confirm the intended recipients before sharing.")
     print(html.relative_to(BASE).as_posix())
     if args.pick:
         try:
             os.startfile(str(html))
         except OSError:
-            print('报告已保存，系统未能自动打开。')
+            print('报告已保存，系统未能自动打开。 The report was saved. Open the path printed above.')
             return 4
     return status(report)
 
@@ -117,5 +127,5 @@ if __name__ == '__main__':
     try:
         sys.exit(main())
     except (KeyboardInterrupt, Exception):
-        print('检查未完成。输入、工具或样例有变动，或报告目录不可写。未给出通过结论。', file=sys.stderr)
+        print('检查未完成。输入、工具或样例有变动，或报告目录不可写。未给出通过结论。 Check incomplete. Verify the inputs, tools and report folder permissions, then retry before sharing.', file=sys.stderr)
         sys.exit(4)

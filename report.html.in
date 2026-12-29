@@ -45,7 +45,7 @@ button:hover,summary:hover{color:var(--blue)}
 #filters button:hover{color:var(--blue)}
 #count{margin:14px 0;font-size:13px;color:var(--dim)}
 .sheet{background:var(--paper);border:1px solid var(--rule);border-radius:11px;overflow:hidden}
-.row{display:grid;grid-template-columns:52px minmax(0,1fr) 94px 90px 140px 23px;align-items:center;gap:15px;padding:14px 20px}
+.row{display:grid;grid-template-columns:52px minmax(0,1fr) 94px 90px 200px 23px;align-items:center;gap:15px;padding:14px 20px}
 .cols{font-size:13px;color:var(--dim);background:#ebf1f8;padding-block:10px}
 .package{border-top:1px solid var(--rule)}
 .package summary{list-style:none}
@@ -86,9 +86,9 @@ body{font-size:14px}main{padding:0 14px}header{align-items:flex-start;flex-direc
 </head>
 <body>
 <main>
-<header><b><svg width="23" height="25" viewBox="0 0 24 26" fill="none" aria-hidden="true"><path d="M12 1 22 5v7c0 6-5 10-10 13C7 22 2 18 2 12V5Z" fill="#174cb4"/><path d="m7 12 3 3 7-7" stroke="white" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"/></svg>交付包隐私核查</b><time id="stamp"></time></header>
+<header><b><svg width="23" height="25" viewBox="0 0 24 26" fill="none" aria-hidden="true"><path d="M12 1 22 5v7c0 6-5 10-10 13C7 22 2 18 2 12V5Z" fill="#174cb4"/><path d="m7 12 3 3 7-7" stroke="white" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"/></svg>交付包隐私核查 <span lang="en">Release Check</span></b><time id="stamp"></time></header>
 <noscript>此离线报告需要浏览器启用 JavaScript。同目录的 report.json 保留完整记录。</noscript>
-<section class="hero"><div><h1 id="title">正在载入本地报告</h1><p id="lead"></p></div>
+<section class="hero"><div><h1 id="title">正在载入本地报告</h1><p id="lead"></p><p id="nextSteps" lang="en"></p></div>
 <svg class="art" viewBox="0 0 230 146" fill="none" aria-hidden="true">
 <path d="M29 24 87 12l19 15 15 90-73 13z" fill="#254e81" stroke="#95b8e0" stroke-width="1.5"/>
 <path d="M43 43 82 36M46 55l49-9M49 82l49-9M52 95l41-8M54 107l30-6" stroke="#a3c3e4" stroke-width="4" stroke-linecap="round"/>
@@ -99,7 +99,7 @@ body{font-size:14px}main{padding:0 14px}header{align-items:flex-start;flex-direc
 <path d="M169 94h42v19c0 13-12 22-21 26-9-4-21-13-21-26Z" fill="#62e0c6" stroke="#14335e" stroke-width="4"/><path d="m181 113 7 7 12-15" stroke="#14335e" stroke-width="4" stroke-linecap="round" stroke-linejoin="round"/>
 </svg></section>
 <section class="strip"><div><p id="coverage"></p><p id="image"></p></div>
-<button id="verify"><svg width="17" height="17" viewBox="0 0 20 20" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.8"><circle cx="8" cy="8" r="6"/><path d="m12 12 6 6m-13-10 2 2 4-4"/></svg>核对手里的文件</button>
+<button id="verify"><svg width="17" height="17" viewBox="0 0 20 20" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.8"><circle cx="8" cy="8" r="6"/><path d="m12 12 6 6m-13-10 2 2 4-4"/></svg>核对手里的文件 / Verify files</button>
 <input type="file" id="files" multiple hidden></section>
 <div id="matched" aria-live="polite"></div>
 <details id="scope"><summary>检查范围、未覆盖内容和定位方法</summary><div id="limits"></div></details>
@@ -120,6 +120,14 @@ const D=JSON.parse($('data').textContent), T=D.totals, P=D.packages;
 const labels={stop:'暂停外发',review:'需复核',gap:'有缺口',ok:'未见风险项',note:'已记录'};
 const create=(tag,text,cls)=>{const e=document.createElement(tag);if(text!=null)e.textContent=text;if(cls)e.className=cls;return e};
 const order=['stop','review','gap','note'];
+const guidance={
+ stop:'High risk. Pause sharing and verify the flagged location. Resolve the risk before scanning again.',
+ review:'Review the flagged content and confirm that you have permission to share it.',
+ gap:'Incomplete check. Inspect the unread content separately or retry with a readable copy.',
+ ok:'No risks detected in the checks performed. Confirm the intended recipients before sharing.',
+ note:'Recorded for reference.'
+};
+const english={stop:'High risk',review:'Review',gap:'Incomplete',ok:'No findings',note:'Note'};
 const issues=new Map(P.map(p=>[p.id,[]]));
 for(const g of D.groups){
  const by=new Map();
@@ -133,6 +141,10 @@ for(const p of P){
 const num=key=>P.filter(p=>p.state===key).length;
 $('stamp').textContent=D.time+'（北京时间）';
 const title=$('title'), lead=$('lead');
+const actions=order.slice(0,3).filter(level=>D.groups.some(group=>group.level===level));
+$('nextSteps').textContent=D.demo
+ ? 'Sample ZIP files. One local path finding before the change and none after switching to a relative path.'
+ : (actions.length ? actions : ['ok']).map(level=>guidance[level]).join(' ');
 if(D.demo){
  title.textContent='路径命中从 1 处降至 0 处';
  lead.textContent='同一个嵌套 ZIP 示例，两种配置写法。第一份用了模拟本机路径，第二份改用相对路径。检查器只读文件，没有自动修改原件。';
@@ -158,7 +170,7 @@ function choose(id){active=id;draw()}
 for(const [id,name,pred] of filters){
  const n=P.filter(pred).length;
  if(n||id==='all'){
- const b=create('button',name+' '+n);b.dataset.filter=id;b.addEventListener('click',()=>choose(id));$('filters').append(b);
+ const b=create('button',name+' / '+(id==='all'?'All':english[id])+' '+n);b.dataset.filter=id;b.addEventListener('click',()=>choose(id));$('filters').append(b);
  }
 }
 function size(n){return n>=1048576?(n/1048576).toFixed(2)+' MiB':n>=1024?(n/1024).toFixed(1)+' KiB':n+' B'}
@@ -167,13 +179,16 @@ function groupView(row){
  const desc=create('div',row.detail);
  const lines=row.lines.length?'　第 '+row.lines.join('、')+' 行':'';
  desc.append(create('span',row.source+'　'+row.positions.join('， ')+lines));
- issue.append(create('b',row.title,row.level),desc);
+ const hint=create('span',guidance[row.level]);
+  hint.lang='en';
+  desc.append(hint);
+  issue.append(create('b',row.title,row.level),desc);
  return issue;
 }
 function packageView(p){
  const box=create('details',null,'package');box.id=p.id;
  const summary=create('summary',null,'row');
- const label=labels[p.state];
+ const label=labels[p.state]+' / '+english[p.state];
  summary.append(create('span',p.id,'pid'),create('span',p.name,'name'),create('span',p.sha?size(p.size):'—','size'),
   create('span',String(p.counts.file||0),'files'),create('span',label,'status '+p.state));
  const info=create('div',null,'info');

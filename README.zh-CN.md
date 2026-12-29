@@ -24,6 +24,8 @@ python -I -B -X utf8 check.py --demo
 
 成功时终端显示 **Demo OK** 和 `reports/` 下的报告路径。同一目录包含 `before.zip`、`after.zip`、`report.html` 和 `report.json`。演示会核对唯一命中是否位于第一份配置的第 2 行，符合预期时返回 0。
 
+命令行会用中英文说明检查结果和下一步操作。离线 HTML 报告提供双语状态和英文处置提示，详细命中说明仍为中文。
+
 ## Codex 的 GitHub 发布前检查
 
 可选的 [GitHub Preflight Skill](skills/github-preflight/SKILL.md) 检查暂存内容、提交说明、Git 署名、待推历史、分支名和附注标签。Gitleaks 或文本规则发现凭据、私人邮箱、本机路径等敏感信息，或核心检查失败时，返回 **BLOCK** 并拦截操作。公开仓库可[登记已审核基线](skills/github-preflight/references/workflow.md#公开历史复用)，避免重复检查已审核的祖先提交。

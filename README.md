@@ -10,7 +10,7 @@ The demo checks two synthetic ZIPs. The first contains a machine-specific path o
 
 ## Quick start
 
-The demo needs Python 3.10+ and Git for cloning. Use a GitHub account with repository access if the repository is private. No package installation, service keys or paid APIs are required. Reports and Windows prompts are in Simplified Chinese.
+The demo needs Python 3.10+ and Git for cloning. Use a GitHub account with repository access if the repository is private. No package installation, service keys or paid APIs are required. The CLI explains outcomes and next steps in Chinese and English. The offline HTML report includes English status labels and guidance for each risk level. Detailed findings and some Windows prompts remain in Simplified Chinese.
 
 ```text
 Follow the Quick Start at https://github.com/wind127/release-check in a fresh directory, run the synthetic demo only, and return its verification result and local report path.
